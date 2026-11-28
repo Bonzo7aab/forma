@@ -1,9 +1,7 @@
-import type { Metadata } from "next";
 import { AdminStudio } from "@/components/admin-studio";
+import { pageMetadata } from "@/lib/site";
 
-export const metadata: Metadata = {
-  title: "Panel",
-};
+export const metadata = pageMetadata("/admin", "Panel");
 
 export default function AdminPage() {
   return <AdminStudio />;

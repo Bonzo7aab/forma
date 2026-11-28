@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Fraunces, Outfit } from "next/font/google";
 import { Suspense } from "react";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
+import { siteOrigin } from "@/lib/site";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -14,12 +15,16 @@ const fraunces = Fraunces({
   variable: "--font-fraunces",
 });
 
+const description = "Kwartalne testy sprawności. Postęp grupy, pomiar po pomiarze.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteOrigin()),
   title: {
     default: "Forma — cztery kwartały",
     template: "%s · Forma",
   },
-  description: "Kwartalne testy sprawności. Postęp grupy, pomiar po pomiarze.",
+  description,
+  applicationName: "Forma",
 };
 
 export const viewport: Viewport = {
