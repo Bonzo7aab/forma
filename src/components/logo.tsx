@@ -29,7 +29,7 @@ export function Logo({
       <span>
         <span
           className={cn(
-            "block font-serif italic leading-none tracking-[-0.045em]",
+            "block font-sans font-bold leading-none tracking-tight",
             compact ? "text-2xl sm:text-[1.65rem]" : "text-[1.65rem]",
             onDark ? "text-paper" : "text-ink",
           )}

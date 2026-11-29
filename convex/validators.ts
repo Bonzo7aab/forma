@@ -1,4 +1,6 @@
 import { v } from "convex/values";
+import { muscleValue } from "./lib/muscles";
+import { weekdayValue } from "./lib/weekdays";
 
 export const quarterValue = v.union(
   v.literal(1),
@@ -40,4 +42,76 @@ export const resultView = v.object({
   exerciseId: v.id("exercises"),
   sessionId: v.id("sessions"),
   value: v.number(),
+});
+
+export const muscleOption = v.object({
+  id: muscleValue,
+  label: v.string(),
+});
+
+export const trainingLineSummary = v.object({
+  id: v.id("trainingItems"),
+  name: v.string(),
+  muscle: muscleValue,
+  sets: v.string(),
+  reps: v.string(),
+});
+
+export const trainingBlockSummary = v.object({
+  id: v.id("trainingBlocks"),
+  sets: v.string(),
+  items: v.array(trainingLineSummary),
+});
+
+export const trainingSessionSummary = v.object({
+  id: v.id("trainingSessions"),
+  trainedAt: v.number(),
+  note: v.string(),
+  blocks: v.array(trainingBlockSummary),
+  items: v.array(trainingLineSummary),
+});
+
+export const trainingSlotView = v.object({
+  id: v.id("trainingSlots"),
+  weekday: weekdayValue,
+  time: v.string(),
+  note: v.string(),
+  sessions: v.array(trainingSessionSummary),
+});
+
+export const trainingItemView = v.object({
+  id: v.id("trainingItems"),
+  name: v.string(),
+  muscle: muscleValue,
+  sets: v.string(),
+  reps: v.string(),
+  note: v.string(),
+  sortOrder: v.number(),
+  exampleExerciseId: v.optional(v.id("exampleExercises")),
+});
+
+export const trainingBlockDetail = v.object({
+  id: v.id("trainingBlocks"),
+  sets: v.string(),
+  sortOrder: v.number(),
+  items: v.array(trainingItemView),
+});
+
+export const trainingDetailView = v.object({
+  id: v.id("trainingSessions"),
+  slotId: v.id("trainingSlots"),
+  weekday: weekdayValue,
+  time: v.string(),
+  slotNote: v.string(),
+  trainedAt: v.number(),
+  note: v.string(),
+  blocks: v.array(trainingBlockDetail),
+});
+
+export const exampleExerciseView = v.object({
+  id: v.id("exampleExercises"),
+  name: v.string(),
+  muscle: muscleValue,
+  description: v.string(),
+  sortOrder: v.number(),
 });

@@ -12,13 +12,15 @@ const variants: Record<Variant, string> = {
 
 export function Button({
   variant = "primary",
+  size = "md",
   className,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "sm" | "md" }) {
   return (
     <button
       className={cn(
-        "inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-sm font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:cursor-not-allowed disabled:opacity-50",
+        size === "sm" ? "h-8 px-2.5 text-xs" : "h-10 px-4 text-sm",
         variants[variant],
         className,
       )}
@@ -83,7 +85,7 @@ export function Field({
 
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <section className={cn("rounded-3xl border border-line bg-card/90 p-5 shadow-[0_1px_0_rgba(28,25,21,0.03)]", className)}>
+    <section className={cn("rounded-3xl border border-line bg-card/90 p-4 shadow-[0_1px_0_rgba(28,25,21,0.03)] sm:p-5", className)}>
       {children}
     </section>
   );

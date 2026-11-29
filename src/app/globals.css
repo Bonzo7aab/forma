@@ -30,8 +30,8 @@
   --color-gold: var(--gold);
   --color-gold-bright: var(--gold-bright);
   --color-gold-soft: var(--gold-soft);
-  --font-sans: var(--font-outfit), sans-serif;
-  --font-serif: var(--font-fraunces), serif;
+  --font-sans: var(--font-nunito), sans-serif;
+  --font-serif: var(--font-nunito), sans-serif;
 }
 
 body {
@@ -39,7 +39,7 @@ body {
     radial-gradient(900px 420px at 100% -10%, #efe4cc 0%, transparent 50%),
     var(--paper);
   color: var(--ink);
-  font-family: var(--font-outfit), sans-serif;
+  font-family: var(--font-nunito), sans-serif;
 }
 
 ::selection {

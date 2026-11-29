@@ -1,5 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { muscleValue } from "./lib/muscles";
+import { weekdayValue } from "./lib/weekdays";
 
 const quarter = v.union(
   v.literal(1),
@@ -69,4 +71,39 @@ export default defineSchema({
   })
     .index("by_tokenHash", ["tokenHash"])
     .index("by_group", ["groupId"]),
+  trainingSlots: defineTable({
+    weekday: weekdayValue,
+    time: v.string(),
+    note: v.string(),
+  }).index("by_weekday_and_time", ["weekday", "time"]),
+  trainingSessions: defineTable({
+    slotId: v.id("trainingSlots"),
+    trainedAt: v.number(),
+    note: v.string(),
+    sets: v.optional(v.string()),
+  }).index("by_slot_and_date", ["slotId", "trainedAt"]),
+  trainingBlocks: defineTable({
+    sessionId: v.id("trainingSessions"),
+    sets: v.string(),
+    sortOrder: v.number(),
+  }).index("by_session", ["sessionId"]),
+  trainingItems: defineTable({
+    sessionId: v.id("trainingSessions"),
+    blockId: v.optional(v.id("trainingBlocks")),
+    name: v.string(),
+    muscle: muscleValue,
+    sets: v.string(),
+    reps: v.string(),
+    note: v.string(),
+    sortOrder: v.number(),
+    exampleExerciseId: v.optional(v.id("exampleExercises")),
+  })
+    .index("by_session", ["sessionId"])
+    .index("by_block", ["blockId"]),
+  exampleExercises: defineTable({
+    name: v.string(),
+    muscle: muscleValue,
+    description: v.string(),
+    sortOrder: v.number(),
+  }).index("by_muscle_and_order", ["muscle", "sortOrder"]),
 });
