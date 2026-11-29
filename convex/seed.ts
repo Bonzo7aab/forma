@@ -131,6 +131,7 @@ export async function loadSamples(ctx: MutationCtx) {
       await ctx.db.insert("exercises", {
         name: exercise.name,
         unit: exercise.unit,
+        description: "",
         higherIsBetter: exercise.higherIsBetter,
         sortOrder: index,
         active: true,

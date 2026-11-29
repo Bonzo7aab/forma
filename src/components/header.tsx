@@ -7,6 +7,7 @@ import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui";
+import { writeGroupToken } from "@/lib/group-session";
 
 export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   const pathname = usePathname();
@@ -17,9 +18,9 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
 
   return (
     <header className="no-print sticky top-0 z-20 border-b border-line/80 bg-paper/85 backdrop-blur-md">
-      <div className="mx-auto flex min-h-14 w-full max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:min-h-16 sm:gap-4 sm:px-6 sm:py-3 lg:px-8">
-        <Logo compact />
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <div className="mx-auto flex min-h-14 w-full max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5 sm:min-h-16 sm:px-6 sm:py-3 lg:px-8">
+        <Logo compact onClick={() => writeGroupToken(null)} />
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           {onChangeGroup ? (
             <Button className="px-3 sm:px-4" onClick={onChangeGroup}>
               Zmień grupę
@@ -28,11 +29,11 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
           {viewer ? (
             <>
               {onAdmin ? (
-                <Link href="/" className="hidden text-sm text-muted hover:text-ink sm:inline">
+                <Link href="/" className="text-sm text-muted hover:text-ink">
                   Podgląd publiczny
                 </Link>
               ) : (
-                <Link href="/admin" className="hidden text-sm text-muted hover:text-ink sm:inline">
+                <Link href="/admin" className="text-sm text-muted hover:text-ink">
                   Panel
                 </Link>
               )}

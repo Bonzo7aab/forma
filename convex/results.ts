@@ -21,7 +21,7 @@ export const saveForSession = mutation({
     }
     const session = await ctx.db.get("sessions", args.sessionId);
     if (session === null) {
-      throw new ConvexError("Nie znaleziono kwartału.");
+      throw new ConvexError("Nie znaleziono testu.");
     }
 
     const seen = new Set<string>();

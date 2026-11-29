@@ -8,33 +8,12 @@ import { Header } from "@/components/header";
 import { Panel } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
-
-const tokenKey = "forma-group-token";
-const tokenEvent = "forma-group-token-change";
-
-function readToken() {
-  return sessionStorage.getItem(tokenKey);
-}
-
-function writeToken(token: string | null) {
-  if (token) sessionStorage.setItem(tokenKey, token);
-  else sessionStorage.removeItem(tokenKey);
-  window.dispatchEvent(new Event(tokenEvent));
-}
-
-function subscribe(callback: () => void) {
-  window.addEventListener(tokenEvent, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(tokenEvent, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
+import { readGroupToken, subscribeGroupToken, writeGroupToken } from "@/lib/group-session";
 
 export function GroupHome() {
-  const token = useSyncExternalStore(subscribe, readToken, () => null);
-  if (token) return <Board token={token} onLeave={() => writeToken(null)} />;
-  return <GroupGate onUnlock={writeToken} />;
+  const token = useSyncExternalStore(subscribeGroupToken, readGroupToken, () => null);
+  if (token) return <Board token={token} onLeave={() => writeGroupToken(null)} />;
+  return <GroupGate onUnlock={writeGroupToken} />;
 }
 
 function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {

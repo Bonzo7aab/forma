@@ -14,6 +14,8 @@ import type * as board from "../board.js";
 import type * as currentUser from "../currentUser.js";
 import type * as exercises from "../exercises.js";
 import type * as groups from "../groups.js";
+import type * as images from "../images.js";
+import type * as lib_groupToken from "../lib/groupToken.js";
 import type * as lib_guard from "../lib/guard.js";
 import type * as lib_secret from "../lib/secret.js";
 import type * as lib_text from "../lib/text.js";
@@ -36,6 +38,8 @@ declare const fullApi: ApiFromModules<{
   currentUser: typeof currentUser;
   exercises: typeof exercises;
   groups: typeof groups;
+  images: typeof images;
+  "lib/groupToken": typeof lib_groupToken;
   "lib/guard": typeof lib_guard;
   "lib/secret": typeof lib_secret;
   "lib/text": typeof lib_text;

@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
+import { GroupPhotoGallery, GroupPhotoStrip } from "@/components/group-photos";
 import { Header } from "@/components/header";
+import { Button, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { directionCopy, formatDate, formatDelta, formatValue, scoreTone, sessionLabel } from "@/lib/format";
+import { directionCopy, errorText, formatDelta, formatValue, scoreTone, sessionLabel, sessionTick } from "@/lib/format";
 
 type GroupBoard = Extract<FunctionReturnType<typeof api.board.forGroup>, { ok: true }>;
 
@@ -18,15 +20,16 @@ export function Board({ token, onLeave }: { token: string; onLeave: () => void }
     if (data?.ok === false) onLeave();
   }, [data, onLeave]);
   if (data === undefined || !data.ok) return <BoardSkeleton />;
-  return <BoardView data={data} onLeave={onLeave} />;
+  return <BoardView data={data} token={token} onLeave={onLeave} />;
 }
 
-function BoardView({ data, onLeave }: { data: GroupBoard; onLeave: () => void }) {
+function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; onLeave: () => void }) {
   const router = useRouter();
   const params = useSearchParams();
   const requested = params.get("osoba");
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"osoba" | "grupa">("osoba");
+  const [mode, setMode] = useState<"osoba" | "grupa" | "zdjecia">("grupa");
+  const [fadeTabs, setFadeTabs] = useState(false);
   const [exerciseId, setExerciseId] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
 
@@ -38,6 +41,11 @@ function BoardView({ data, onLeave }: { data: GroupBoard; onLeave: () => void })
   const exercise = data.exercises.find((item) => item.id === exerciseId) ?? data.exercises[0] ?? null;
   const session = data.sessions.find((item) => item.id === sessionId) ?? data.sessions.at(-1) ?? null;
   const hasSamples = data.athletes.some((athlete) => athlete.sample);
+
+  function selectMode(next: "osoba" | "grupa" | "zdjecia") {
+    if (next !== mode) setFadeTabs(true);
+    setMode(next);
+  }
 
   function chooseAthlete(id: string) {
     const next = new URLSearchParams(params.toString());
@@ -56,41 +64,20 @@ function BoardView({ data, onLeave }: { data: GroupBoard; onLeave: () => void })
               {data.athletes.length} {pluralAthletes(data.athletes.length)}
             </p>
           </div>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Szukaj osoby"
-            className="mt-3 h-11 w-full rounded-xl border border-line bg-card px-3 text-base outline-none focus:border-pine sm:text-sm"
-            aria-label="Szukaj podopiecznego"
-          />
-          <div className="mt-3 flex w-full min-w-0 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] lg:flex-col lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
-            {filtered.map((athlete) => {
-              const trend = athleteTrend(data, athlete.id);
-              const active = selected?.id === athlete.id && mode === "osoba";
-              return (
-                <button
-                  key={athlete.id}
-                  type="button"
-                  onClick={() => {
-                    setMode("osoba");
-                    chooseAthlete(athlete.id);
-                  }}
-                  className={cn(
-                    "shrink-0 rounded-full border py-2 pr-2.5 pl-3 text-left transition-colors lg:w-full lg:rounded-2xl lg:px-3 lg:py-3",
-                    active ? "border-pine bg-pine text-paper" : "border-line bg-card hover:border-pine/40",
-                  )}
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="font-medium whitespace-nowrap lg:truncate lg:whitespace-normal">{athlete.name}</span>
-                    <TrendMark tone={trend} inverted={active} />
-                  </span>
-                  <span className={cn("mt-1 hidden text-xs lg:block", active ? "text-paper/70" : "text-muted")}>
-                    {athlete.group || "Bez grupy"}
-                  </span>
-                </button>
-              );
-            })}
-            {filtered.length === 0 ? <p className="px-1 py-6 text-sm text-muted">Nikt nie pasuje do wyszukiwania.</p> : null}
+          <div className="hidden lg:block">
+            <AthleteFinder
+              data={data}
+              query={query}
+              onQuery={setQuery}
+              athletes={filtered}
+              selectedId={selected?.id ?? null}
+              mode={mode}
+              stacked
+              onChoose={(id) => {
+                selectMode("osoba");
+                chooseAthlete(id);
+              }}
+            />
           </div>
         </aside>
 
@@ -100,70 +87,224 @@ function BoardView({ data, onLeave }: { data: GroupBoard; onLeave: () => void })
               Widzisz dane przykładowe. Administrator może je usunąć i wpisać prawdziwe pomiary.
             </p>
           ) : null}
-          {data.athletes.length === 0 || data.exercises.length === 0 ? (
-            <EmptyBoard />
-          ) : (
-            <>
-              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.18em] text-gold">
-                    {mode === "osoba" ? "Przebieg osoby" : "Widok grupy"}
-                  </p>
-                  <h1 className="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
-                    {mode === "osoba" ? selected?.name : data.groupName}
-                  </h1>
-                  <p className="mt-2 text-sm text-muted">
-                    {mode === "osoba"
-                      ? `${selected?.group || "Bez grupy"} · ${data.sessions.length} ${pluralSessions(data.sessions.length)}`
-                      : "Porównanie wyników w wybranym kwartale"}
-                  </p>
-                </div>
-                <div className="no-print inline-flex w-fit max-w-full self-start rounded-full border border-line bg-card p-1">
-                  {(
-                    [
-                      ["osoba", "Osoba"],
-                      ["grupa", "Grupa"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setMode(value)}
-                      className={cn(
-                        "h-9 rounded-full px-4 text-sm",
-                        mode === value ? "bg-pine text-paper" : "text-muted",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div key={mode} className={cn("min-w-0", fadeTabs && "tab-fade")}>
+              <p className="text-xs uppercase tracking-[0.18em] text-gold">
+                {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia" : "Widok grupy"}
+              </p>
+              <h1 className="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
+                {mode === "osoba" && selected ? selected.name : data.groupName}
+              </h1>
+              <p className="mt-2 text-sm text-muted">
+                {mode === "osoba"
+                  ? `${selected?.group || "Bez grupy"} · ${data.sessions.length} ${pluralSessions(data.sessions.length)}`
+                  : mode === "zdjecia"
+                    ? "Tylko osoby z tej grupy je widzą."
+                    : "Porównanie wyników z wybranego testu"}
+              </p>
+            </div>
+            <div className="no-print inline-flex w-fit max-w-full self-start rounded-full border border-line bg-card p-1">
+              {(
+                [
+                  ["osoba", "Osoba"],
+                  ["grupa", "Grupa"],
+                  ["zdjecia", "Zdjęcia"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => selectMode(value)}
+                  className={cn(
+                    "h-9 rounded-full px-4 text-sm transition-colors duration-200 motion-reduce:transition-none",
+                    mode === value ? "bg-pine text-paper" : "text-muted",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-              {mode === "osoba" && selected && exercise ? (
-                <PersonView
-                  data={data}
-                  athleteId={selected.id}
-                  exerciseId={exercise.id}
-                  onExercise={setExerciseId}
-                />
-              ) : null}
-              {mode === "grupa" && session ? (
-                <GroupView
-                  data={data}
-                  sessionId={session.id}
-                  onSession={setSessionId}
-                  onOpenAthlete={(id) => {
-                    setMode("osoba");
-                    chooseAthlete(id);
-                  }}
-                />
-              ) : null}
-            </>
-          )}
+          {mode === "osoba" ? (
+            <div className="mt-4 lg:hidden">
+              <AthleteFinder
+                data={data}
+                query={query}
+                onQuery={setQuery}
+                athletes={filtered}
+                selectedId={selected?.id ?? null}
+                mode={mode}
+                onChoose={(id) => {
+                  selectMode("osoba");
+                  chooseAthlete(id);
+                }}
+              />
+            </div>
+          ) : null}
+
+          <div key={mode} className={fadeTabs ? "tab-fade" : undefined}>
+            {mode === "grupa" ? (
+              <GroupPhotoStrip token={token} groupName={data.groupName} onMore={() => selectMode("zdjecia")} />
+            ) : null}
+            {mode === "zdjecia" ? <GroupPhotoGallery token={token} groupName={data.groupName} /> : null}
+            {mode !== "zdjecia" && data.athletes.length === 0 ? <EmptyBoard /> : null}
+            {mode === "osoba" && selected && exercise ? (
+              <PersonView
+                data={data}
+                athleteId={selected.id}
+                exerciseId={exercise.id}
+                onExercise={setExerciseId}
+              />
+            ) : null}
+            {mode === "grupa" && data.athletes.length > 0 ? (
+              <GroupView
+                data={data}
+                sessionId={session?.id ?? null}
+                onSession={setSessionId}
+                onOpenAthlete={(id) => {
+                  selectMode("osoba");
+                  chooseAthlete(id);
+                }}
+              />
+            ) : null}
+          </div>
         </section>
       </main>
     </div>
+  );
+}
+
+function AthleteFinder({
+  data,
+  query,
+  onQuery,
+  athletes,
+  selectedId,
+  mode,
+  stacked = false,
+  onChoose,
+}: {
+  data: GroupBoard;
+  query: string;
+  onQuery: (value: string) => void;
+  athletes: GroupBoard["athletes"];
+  selectedId: string | null;
+  mode: "osoba" | "grupa" | "zdjecia";
+  stacked?: boolean;
+  onChoose: (id: string) => void;
+}) {
+  return (
+    <>
+      <input
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        placeholder="Szukaj osoby"
+        className="h-11 w-full rounded-xl border border-line bg-card px-3 text-base outline-none focus:border-pine sm:text-sm"
+        aria-label="Szukaj podopiecznego"
+      />
+      {mode === "osoba" ? <AddPerson group={data.groupName} /> : null}
+      <div
+        className={cn(
+          "mt-3 flex w-full min-w-0 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          stacked && "lg:flex-col lg:overflow-visible lg:pb-0",
+        )}
+      >
+        {athletes.map((athlete) => {
+          const trend = athleteTrend(data, athlete.id);
+          const active = selectedId === athlete.id && mode === "osoba";
+          return (
+            <button
+              key={athlete.id}
+              type="button"
+              onClick={() => onChoose(athlete.id)}
+              className={cn(
+                "shrink-0 rounded-full border py-2 pr-2.5 pl-3 text-left transition-colors",
+                stacked && "lg:w-full lg:rounded-2xl lg:px-3 lg:py-3",
+                active ? "border-pine bg-pine text-paper" : "border-line bg-card hover:border-pine/40",
+              )}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className={cn("font-medium whitespace-nowrap", stacked && "lg:truncate lg:whitespace-normal")}>
+                  {athlete.name}
+                </span>
+                <TrendMark tone={trend} inverted={active} />
+              </span>
+              <span className={cn("mt-1 hidden text-xs", stacked && "lg:block", active ? "text-paper/70" : "text-muted")}>
+                {athlete.group || "Bez grupy"}
+              </span>
+            </button>
+          );
+        })}
+        {athletes.length === 0 ? <p className="px-1 py-6 text-sm text-muted">Nikt nie pasuje do wyszukiwania.</p> : null}
+      </div>
+    </>
+  );
+}
+
+function AddPerson({ group }: { group: string }) {
+  const viewer = useQuery(api.currentUser.viewer);
+  const createAthlete = useMutation(api.athletes.create);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (!viewer) return null;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextName = name;
+    setPending(true);
+    setError(null);
+    try {
+      await createAthlete({ name: nextName, group });
+      setName("");
+      setOpen(false);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-pine/40 bg-card text-sm font-medium text-pine hover:border-pine"
+      >
+        Dodaj osobę
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="mt-3 flex flex-col gap-2 rounded-xl border border-line bg-card p-3">
+      <TextField
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+        required
+        minLength={2}
+        placeholder="Imię i nazwisko"
+        aria-label="Imię i nazwisko"
+      />
+      {error ? <p className="text-sm text-clay">{error}</p> : null}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={pending}>{pending ? "Dodawanie…" : "Dodaj"}</Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setOpen(false);
+            setError(null);
+          }}
+        >
+          Anuluj
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -193,10 +334,10 @@ function PersonView({
     <div className="mt-8 flex flex-col gap-6">
       {compared > 0 ? (
         <p className="text-sm text-muted">
-          <span className="font-medium text-ink">{improved} z {compared}</span> ćwiczeń lepszych niż w poprzednim kwartale.
+          <span className="font-medium text-ink">{improved} z {compared}</span> ćwiczeń lepszych niż w poprzednim teście.
         </p>
       ) : (
-        <p className="text-sm text-muted">Pierwszy pomiar tej osoby — porównanie pojawi się przy kolejnym kwartale.</p>
+        <p className="text-sm text-muted">Pierwszy pomiar tej osoby — porównanie pojawi się przy kolejnym teście.</p>
       )}
       <div className="sm:hidden">
         <PersonTable data={data} athleteId={athleteId} />
@@ -235,6 +376,7 @@ function PersonView({
           <div>
             <h2 className="font-serif text-2xl tracking-tight">{exercise.name}</h2>
             <p className="mt-1 text-sm text-muted">{directionCopy(exercise.higherIsBetter)} · {exercise.unit}</p>
+            {exercise.description ? <p className="mt-2 max-w-xl text-sm leading-6 text-muted">{exercise.description}</p> : null}
           </div>
         </div>
         <ProgressChart data={data} athleteId={athleteId} exercise={exercise} />
@@ -254,16 +396,15 @@ function GroupView({
   onOpenAthlete,
 }: {
   data: GroupBoard;
-  sessionId: string;
+  sessionId: string | null;
   onSession: (id: string) => void;
   onOpenAthlete: (id: string) => void;
 }) {
   const [sortExercise, setSortExercise] = useState<string>("name");
-  const session = data.sessions.find((item) => item.id === sessionId) ?? data.sessions.at(-1);
-  if (!session) return null;
+  const session = data.sessions.find((item) => item.id === sessionId) ?? data.sessions.at(-1) ?? null;
   const exercise = data.exercises.find((item) => item.id === sortExercise);
   const rows = data.athletes.slice().sort((a, b) => {
-    if (!exercise) return a.name.localeCompare(b.name, "pl");
+    if (!exercise || !session) return a.name.localeCompare(b.name, "pl");
     const left = lookup(data, a.id, exercise.id, session.id);
     const right = lookup(data, b.id, exercise.id, session.id);
     if (left === null && right === null) return a.name.localeCompare(b.name, "pl");
@@ -275,26 +416,25 @@ function GroupView({
 
   return (
     <div className="mt-8 flex flex-col gap-4">
-      <div className="flex w-full min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {[...data.sessions].reverse().map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onSession(item.id)}
-            className={cn(
-              "h-10 shrink-0 rounded-full px-4 text-sm",
-              item.id === session.id ? "bg-ink text-paper" : "bg-card text-muted",
-            )}
-          >
-            {sessionLabel(item)}
-          </button>
-        ))}
-      </div>
+      {data.sessions.length > 0 ? (
+        <div className="flex w-full min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {[...data.sessions].reverse().map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSession(item.id)}
+              className={cn(
+                "h-10 shrink-0 rounded-full px-4 text-sm",
+                item.id === session?.id ? "bg-ink text-paper" : "bg-card text-muted",
+              )}
+            >
+              {sessionLabel(item)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <p className="text-sm text-muted">
-          {formatDate(session.testedAt)}
-          {session.note ? ` · ${session.note}` : ""}
-        </p>
+        {session?.note ? <p className="text-sm text-muted">{session.note}</p> : <span className="hidden sm:block" />}
         <label className="flex flex-col gap-2 text-sm text-muted sm:flex-row sm:items-center">
           Sortuj według
           <select
@@ -311,43 +451,6 @@ function GroupView({
           </select>
         </label>
       </div>
-      <ol className="flex flex-col gap-3 sm:hidden">
-        {rows.map((athlete, index) => (
-          <li key={athlete.id} className="rounded-3xl border border-line bg-card px-4 py-4">
-            <button
-              type="button"
-              onClick={() => onOpenAthlete(athlete.id)}
-              className="flex w-full items-center justify-between gap-3 text-left"
-            >
-              <span className="min-w-0">
-                <span className="block truncate font-medium">{athlete.name}</span>
-                {exercise ? <span className="mt-0.5 block text-xs text-gold">Miejsce {index + 1}</span> : null}
-              </span>
-              <span className="shrink-0 text-xs font-medium text-pine">Przebieg</span>
-            </button>
-            <dl className="mt-3 flex flex-col">
-              {data.exercises.map((item) => {
-                const value = lookup(data, athlete.id, item.id, session.id);
-                const sorting = item.id === sortExercise;
-                return (
-                  <div
-                    key={item.id}
-                    className={cn(
-                      "flex items-baseline justify-between gap-3 border-t border-line/80 py-2.5 text-sm",
-                      sorting && "-mx-2 rounded-xl bg-moss px-2",
-                    )}
-                  >
-                    <dt className={cn("min-w-0 text-muted", sorting && "text-ink")}>{item.name}</dt>
-                    <dd className="shrink-0 text-right font-medium tabular-nums">
-                      {value === null ? <span className="font-normal text-muted">—</span> : `${formatValue(value, item.unit)} ${item.unit}`}
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </li>
-        ))}
-      </ol>
       <div className="min-w-0">
         <h2 className="mb-3 font-serif text-2xl tracking-tight sm:sr-only">Wszyscy razem</h2>
         <div className="overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card print:block">
@@ -367,11 +470,13 @@ function GroupView({
             {rows.map((athlete) => (
               <tr key={athlete.id} className="border-b border-line/70 last:border-0">
                 <th className="sticky left-0 bg-card px-4 py-3 text-left">
-                  <span className="block font-medium">{athlete.name}</span>
-                  <span className="text-xs font-normal text-muted">{athlete.group || "Bez grupy"}</span>
+                  <button type="button" onClick={() => onOpenAthlete(athlete.id)} className="text-left">
+                    <span className="block font-medium">{athlete.name}</span>
+                    <span className="text-xs font-normal text-muted">{athlete.group || "Bez grupy"}</span>
+                  </button>
                 </th>
                 {data.exercises.map((item) => {
-                  const value = lookup(data, athlete.id, item.id, session.id);
+                  const value = session ? lookup(data, athlete.id, item.id, session.id) : null;
                   return (
                     <td key={item.id} className="px-4 py-3 tabular-nums">
                       {value === null ? <span className="text-muted">—</span> : formatValue(value, item.unit)}
@@ -392,14 +497,13 @@ function PersonTable({ data, athleteId }: { data: GroupBoard; athleteId: string 
   return (
     <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card">
       <table className="w-full min-w-[640px] border-collapse text-sm">
-        <caption className="sr-only">Wyniki wszystkich kwartałów</caption>
+        <caption className="sr-only">Wyniki wszystkich testów</caption>
         <thead>
           <tr className="border-b border-line text-left text-xs uppercase tracking-[0.14em] text-muted">
             <th className="sticky left-0 bg-card px-4 py-3 font-medium">Ćwiczenie</th>
             {data.sessions.map((session) => (
               <th key={session.id} className="px-4 py-3 font-medium">
                 {sessionLabel(session)}
-                <span className="mt-1 block normal-case tracking-normal">{formatDate(session.testedAt)}</span>
               </th>
             ))}
           </tr>
@@ -443,6 +547,7 @@ function ProgressChart({
 }) {
   const points = data.sessions.map((session) => ({
     label: sessionLabel(session),
+    tick: sessionTick(session),
     value: lookup(data, athleteId, exercise.id, session.id),
   }));
   const plotted = points.some((point) => point.value !== null);
@@ -459,12 +564,11 @@ function ProgressChart({
         <LineChart data={points} margin={{ top: 12, right: 28, left: 0, bottom: 4 }}>
           <CartesianGrid stroke="#e4dccf" vertical={false} />
           <XAxis
-            dataKey="label"
+            dataKey="tick"
             tick={{ fill: "#645f56", fontSize: 11 }}
             interval={0}
             axisLine={false}
             tickLine={false}
-            tickFormatter={(label) => compactQuarter(String(label))}
           />
           <YAxis
             domain={[low - pad, high + pad]}
@@ -474,12 +578,13 @@ function ProgressChart({
             width={42}
           />
           <Tooltip
-            content={({ active, payload, label }) => {
-              const value = payload?.[0]?.value;
+            content={({ active, payload }) => {
+              const point = payload?.[0]?.payload as { label?: string; value?: unknown } | undefined;
+              const value = point?.value;
               if (!active || typeof value !== "number") return null;
               return (
                 <div className="rounded-xl border border-line bg-card px-3 py-2 text-sm shadow-sm">
-                  <p className="text-muted">{label}</p>
+                  <p className="text-muted">{point?.label}</p>
                   <p className="font-medium tabular-nums">
                     {formatValue(value, exercise.unit)} {exercise.unit}
                   </p>
@@ -507,7 +612,7 @@ function EmptyBoard() {
     <div className="mt-10 rounded-3xl border border-dashed border-line bg-card px-6 py-16 text-center">
       <h1 className="font-serif text-4xl tracking-tight">Jeszcze bez pomiarów</h1>
       <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted">
-        Gdy administrator doda podopiecznych, ćwiczenia i pierwszy kwartał, wyniki tej grupy pojawią się tutaj.
+        Gdy administrator doda podopiecznych, ćwiczenia i pierwszy test, wyniki tej grupy pojawią się tutaj.
       </p>
     </div>
   );
@@ -589,7 +694,6 @@ function QuarterList({
           <li key={session.id} className={cn("flex items-baseline justify-between gap-3 py-3", latest && "font-medium")}>
             <span>
               <span className="block text-sm">{sessionLabel(session)}</span>
-              <span className="mt-0.5 block text-xs font-normal text-muted">{formatDate(session.testedAt)}</span>
             </span>
             <span className="text-right">
               <span className="block font-serif text-2xl tabular-nums tracking-tight">
@@ -606,12 +710,6 @@ function QuarterList({
       })}
     </ul>
   );
-}
-
-function compactQuarter(label: string) {
-  const match = /^(\d{4}) Q(\d)$/.exec(label);
-  if (!match) return label;
-  return `${match[1].slice(2)} Q${match[2]}`;
 }
 
 function pluralAthletes(count: number) {

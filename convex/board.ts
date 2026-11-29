@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
-import { sha256 } from "./lib/secret";
+import { groupFromToken } from "./lib/groupToken";
 import { athleteView, exerciseView, resultView, sessionView } from "./validators";
 
 const boardFields = {
@@ -19,7 +19,7 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
     .query("exercises")
     .withIndex("by_active_and_order", (q) => q.eq("active", true))
     .take(50);
-  const sessions = await ctx.db.query("sessions").withIndex("by_year_and_quarter").take(40);
+  const sessions = await ctx.db.query("sessions").withIndex("by_testedAt").take(40);
 
   const visibleAthletes = athletes
     .map((athlete) => ({
@@ -35,6 +35,7 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
       id: exercise._id,
       name: exercise.name,
       unit: exercise.unit,
+      description: exercise.description ?? "",
       higherIsBetter: exercise.higherIsBetter,
       sortOrder: exercise.sortOrder,
       active: exercise.active,
@@ -49,7 +50,7 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
       note: session.note,
       sample: session.sample,
     }))
-    .sort((left, right) => left.year - right.year || left.quarter - right.quarter);
+    .sort((left, right) => left.testedAt - right.testedAt);
 
   const results = [];
   for (const athlete of visibleAthletes) {
@@ -74,17 +75,6 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
     sessions: visibleSessions,
     results,
   };
-}
-
-async function groupFromToken(ctx: QueryCtx, token: string) {
-  if (!/^[0-9a-f]{64}$/.test(token)) return null;
-  const tokenHash = await sha256(token);
-  const session = await ctx.db
-    .query("groupSessions")
-    .withIndex("by_tokenHash", (q) => q.eq("tokenHash", tokenHash))
-    .unique();
-  if (session === null || session.expiresAt <= Date.now()) return null;
-  return await ctx.db.get("groups", session.groupId);
 }
 
 export const overview = query({

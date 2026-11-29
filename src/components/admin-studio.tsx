@@ -6,7 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { Header } from "@/components/header";
-import { Button, Field, Panel, SelectField, TextField } from "@/components/ui";
+import { Button, Field, Panel, SelectField, TextArea, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   dateInputToUtc,
@@ -14,6 +14,7 @@ import {
   errorText,
   formatDate,
   sessionLabel,
+  todayInput,
   utcToDateInput,
 } from "@/lib/format";
 import type { ChangePasswordResult } from "@convex-dev/auth/methods/username-password/server";
@@ -24,6 +25,7 @@ export function AdminStudio() {
   const viewer = useQuery(api.currentUser.viewer);
   const overview = useQuery(api.board.overview, viewer ? {} : "skip");
   const [tab, setTab] = useState<Tab>("wyniki");
+  const [fadeTabs, setFadeTabs] = useState(false);
   const hasSamples = overview?.athletes.some((athlete) => athlete.sample) ?? false;
 
   return (
@@ -38,7 +40,7 @@ export function AdminStudio() {
               {viewer ? `Zalogowano jako ${viewer.username}.` : "Sprawdzanie sesji…"} Zmiany są od razu widoczne na stronie publicznej.
             </p>
           </div>
-          <div className="no-print inline-flex flex-wrap rounded-full border border-line bg-card p-1">
+          <div className="no-print grid w-full grid-cols-2 gap-1 rounded-xl border border-line bg-card p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full">
             {(
               [
                 ["wyniki", "Wyniki"],
@@ -51,8 +53,14 @@ export function AdminStudio() {
               <button
                 key={value}
                 type="button"
-                onClick={() => setTab(value)}
-                className={cn("h-9 rounded-full px-4 text-sm", tab === value ? "bg-pine text-paper" : "text-muted")}
+                onClick={() => {
+                  if (value !== tab) setFadeTabs(true);
+                  setTab(value);
+                }}
+                className={cn(
+                  "h-10 rounded-lg px-3 text-sm transition-colors duration-200 motion-reduce:transition-none sm:h-9 sm:rounded-full sm:px-4",
+                  tab === value ? "bg-pine text-paper" : "text-muted",
+                )}
               >
                 {label}
               </button>
@@ -62,19 +70,23 @@ export function AdminStudio() {
         {hasSamples ? <SampleBanner /> : null}
         {overview === undefined ? (
           <div className="h-80 animate-pulse rounded-3xl bg-card" />
-        ) : tab === "wyniki" ? (
-          <ResultsEditor overview={overview} />
-        ) : tab === "sklad" ? (
-          <RosterEditor />
-        ) : tab === "grupy" ? (
-          <GroupsEditor />
-        ) : tab === "cwiczenia" ? (
-          <ExerciseEditor />
         ) : (
-          <AccountPanel
-            username={viewer?.username ?? ""}
-            canSeed={overview !== undefined && overview.athletes.length === 0 && overview.sessions.length === 0}
-          />
+          <div key={tab} className={fadeTabs ? "tab-fade" : undefined}>
+            {tab === "wyniki" ? (
+              <ResultsEditor overview={overview} />
+            ) : tab === "sklad" ? (
+              <RosterEditor />
+            ) : tab === "grupy" ? (
+              <GroupsEditor />
+            ) : tab === "cwiczenia" ? (
+              <ExerciseEditor />
+            ) : (
+              <AccountPanel
+                username={viewer?.username ?? ""}
+                canSeed={overview.athletes.length === 0 && overview.sessions.length === 0}
+              />
+            )}
+          </div>
         )}
       </main>
     </div>
@@ -152,15 +164,13 @@ function ResultsEditor({ overview }: { overview: Overview }) {
     setError(null);
     try {
       const id = await createSession({
-        year: Number(form.get("year")),
-        quarter: Number(form.get("quarter")) as 1 | 2 | 3 | 4,
         testedAt: dateInputToUtc(String(form.get("date"))),
         note: String(form.get("note") ?? ""),
       });
       setSessionId(id);
       setCreating(false);
       setEdits({});
-      setStatus("Dodano kwartał.");
+      setStatus("Dodano test.");
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -180,7 +190,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
         testedAt: dateInputToUtc(String(form.get("date"))),
         note: String(form.get("note") ?? ""),
       });
-      setStatus("Zapisano datę kwartału.");
+      setStatus("Zapisano datę testu.");
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -206,7 +216,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
       }
       await saveResults({ sessionId: session.id as Id<"sessions">, entries });
       setEdits({});
-      setStatus("Zapisano wyniki kwartału.");
+      setStatus("Zapisano wyniki testu.");
     } catch (cause) {
       setError(cause instanceof Error && cause.message.startsWith("Wynik") ? cause.message : errorText(cause));
     } finally {
@@ -235,32 +245,19 @@ function ResultsEditor({ overview }: { overview: Overview }) {
           </button>
         ))}
         <Button variant="secondary" onClick={() => setCreating((value) => !value)}>
-          {creating ? "Anuluj" : "Nowy kwartał"}
+          {creating ? "Anuluj" : "Nowy test"}
         </Button>
       </div>
       {creating ? (
         <Panel>
-          <form onSubmit={onCreate} className="grid gap-4 md:grid-cols-4">
-            <Field label="Rok">
-              <TextField name="year" type="number" min={2000} max={2100} defaultValue={2026} required />
-            </Field>
-            <Field label="Kwartał">
-              <SelectField name="quarter" defaultValue="4">
-                <option value="1">Q1</option>
-                <option value="2">Q2</option>
-                <option value="3">Q3</option>
-                <option value="4">Q4</option>
-              </SelectField>
-            </Field>
+          <form onSubmit={onCreate} className="grid gap-4 md:grid-cols-[180px_1fr_auto] md:items-end">
             <Field label="Data testu">
-              <TextField name="date" type="date" defaultValue="2026-11-27" required />
+              <TextField name="date" type="date" defaultValue={todayInput()} required />
             </Field>
             <Field label="Notatka">
               <TextField name="note" placeholder="Opcjonalnie" />
             </Field>
-            <div className="md:col-span-4">
-              <Button type="submit" disabled={pending}>Dodaj kwartał</Button>
-            </div>
+            <Button type="submit" disabled={pending}>Dodaj test</Button>
           </form>
         </Panel>
       ) : null}
@@ -287,7 +284,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                         await removeSession({ sessionId: session.id as Id<"sessions"> });
                         setSessionId(null);
                         setConfirmDelete(false);
-                        setStatus("Usunięto kwartał wraz z wynikami.");
+                        setStatus("Usunięto test wraz z wynikami.");
                       } catch (cause) {
                         setError(errorText(cause));
                       } finally {
@@ -299,7 +296,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                   </Button>
                 ) : (
                   <Button type="button" variant="danger" onClick={() => setConfirmDelete(true)}>
-                    Usuń kwartał
+                    Usuń test
                   </Button>
                 )}
               </div>
@@ -361,28 +358,60 @@ function ResultsEditor({ overview }: { overview: Overview }) {
         </>
       ) : (
         <Panel>
-          <p className="text-sm text-muted">Dodaj pierwszy kwartał, a potem wpisz wyniki w tabeli.</p>
+          <p className="text-sm text-muted">Dodaj pierwszy test, a potem wpisz wyniki w tabeli.</p>
         </Panel>
       )}
     </div>
   );
 }
 
+function peopleCount(count: number) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (count === 1) return "1 osoba";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} osoby`;
+  return `${count} osób`;
+}
+
+function groupAthletes<T extends { name: string; group: string }>(athletes: T[]) {
+  const buckets = new Map<string, T[]>();
+  for (const athlete of athletes) {
+    const key = athlete.group.trim();
+    const list = buckets.get(key);
+    if (list) list.push(athlete);
+    else buckets.set(key, [athlete]);
+  }
+  return [...buckets.entries()]
+    .sort(([left], [right]) => {
+      if (!left) return 1;
+      if (!right) return -1;
+      return left.localeCompare(right, "pl");
+    })
+    .map(([group, people]) => ({
+      label: group || "Bez grupy",
+      people: [...people].sort((left, right) => left.name.localeCompare(right.name, "pl")),
+    }));
+}
+
 function RosterEditor() {
   const athletes = useQuery(api.athletes.listManage);
+  const groups = useQuery(api.groups.listManage);
   const createAthlete = useMutation(api.athletes.create);
   const updateAthlete = useMutation(api.athletes.update);
   const setActive = useMutation(api.athletes.setActive);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const grouped = useMemo(() => groupAthletes(athletes ?? []), [athletes]);
+  const groupNames = groups?.map((group) => group.name) ?? [];
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     setError(null);
     try {
-      await createAthlete({ name: String(form.get("name") ?? ""), group: String(form.get("group") ?? "") });
-      event.currentTarget.reset();
+      await createAthlete({ name: String(data.get("name") ?? ""), group: String(data.get("group") ?? "") });
+      form.reset();
     } catch (cause) {
       setError(errorText(cause));
     }
@@ -396,11 +425,18 @@ function RosterEditor() {
           <Field label="Imię i nazwisko">
             <TextField name="name" required minLength={2} />
           </Field>
-          <Field label="Grupa" hint="Na przykład U16 albo Senior.">
-            <TextField name="group" />
+          <Field label="Grupa" hint="Nowe grupy dodaje się w zakładce Grupy.">
+            <SelectField name="group" required defaultValue="" disabled={groupNames.length === 0}>
+              <option value="">{groupNames.length === 0 ? "Najpierw dodaj grupę" : "Wybierz grupę"}</option>
+              {groupNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </SelectField>
           </Field>
           {error ? <p className="text-sm text-clay">{error}</p> : null}
-          <Button type="submit">Dodaj podopiecznego</Button>
+          <Button type="submit" disabled={groupNames.length === 0}>Dodaj podopiecznego</Button>
         </form>
       </Panel>
       <Panel>
@@ -409,56 +445,72 @@ function RosterEditor() {
         ) : athletes.length === 0 ? (
           <p className="text-sm text-muted">Lista jest pusta. Dodaj pierwszą osobę albo wczytaj przykład w zakładce Konto.</p>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {athletes.map((athlete) => (
-              <li key={athlete.id} className="rounded-2xl border border-line px-4 py-3">
-                {editing === athlete.id ? (
-                  <form
-                    className="grid gap-3 sm:grid-cols-[1fr_160px_auto]"
-                    onSubmit={async (event) => {
-                      event.preventDefault();
-                      const form = new FormData(event.currentTarget);
-                      try {
-                        await updateAthlete({
-                          athleteId: athlete.id as Id<"athletes">,
-                          name: String(form.get("name") ?? ""),
-                          group: String(form.get("group") ?? ""),
-                        });
-                        setEditing(null);
-                        setError(null);
-                      } catch (cause) {
-                        setError(errorText(cause));
-                      }
-                    }}
-                  >
-                    <TextField name="name" defaultValue={athlete.name} required />
-                    <TextField name="group" defaultValue={athlete.group} />
-                    <Button type="submit">Zapisz</Button>
-                  </form>
-                ) : (
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div>
-                      <p className="font-medium">
-                        {athlete.name}
-                        {!athlete.active ? <span className="ml-2 text-xs text-muted">ukryta</span> : null}
-                        {athlete.sample ? <span className="ml-2 text-xs text-gold">przykład</span> : null}
-                      </p>
-                      <p className="text-sm text-muted">{athlete.group || "Bez grupy"}</p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button variant="ghost" onClick={() => setEditing(athlete.id)}>Edytuj</Button>
-                      <Button
-                        variant="ghost"
-                        onClick={() => setActive({ athleteId: athlete.id as Id<"athletes">, active: !athlete.active })}
-                      >
-                        {athlete.active ? "Ukryj" : "Przywróć"}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </li>
+          <div className="flex flex-col gap-4">
+            {grouped.map((section) => (
+              <section key={section.label} className="overflow-hidden rounded-2xl border border-line">
+                <header className="flex items-baseline justify-between gap-3 border-b border-line bg-paper/60 px-4 py-3">
+                  <h3 className="font-serif text-xl tracking-tight">{section.label}</h3>
+                  <p className="text-xs text-muted">{peopleCount(section.people.length)}</p>
+                </header>
+                <ul>
+                  {section.people.map((athlete) => (
+                    <li key={athlete.id} className="border-b border-line/70 px-4 py-3 last:border-0">
+                      {editing === athlete.id ? (
+                        <form
+                          className="grid gap-3 sm:grid-cols-[1fr_160px_auto]"
+                          onSubmit={async (event) => {
+                            event.preventDefault();
+                            const form = new FormData(event.currentTarget);
+                            try {
+                              await updateAthlete({
+                                athleteId: athlete.id as Id<"athletes">,
+                                name: String(form.get("name") ?? ""),
+                                group: String(form.get("group") ?? ""),
+                              });
+                              setEditing(null);
+                              setError(null);
+                            } catch (cause) {
+                              setError(errorText(cause));
+                            }
+                          }}
+                        >
+                          <TextField name="name" defaultValue={athlete.name} required />
+                          <SelectField name="group" defaultValue={athlete.group} required aria-label="Grupa">
+                            {athlete.group && !groupNames.includes(athlete.group) ? (
+                              <option value={athlete.group}>{athlete.group}</option>
+                            ) : null}
+                            {groupNames.map((name) => (
+                              <option key={name} value={name}>
+                                {name}
+                              </option>
+                            ))}
+                          </SelectField>
+                          <Button type="submit">Zapisz</Button>
+                        </form>
+                      ) : (
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <p className="font-medium">
+                            {athlete.name}
+                            {!athlete.active ? <span className="ml-2 text-xs text-muted">ukryta</span> : null}
+                            {athlete.sample ? <span className="ml-2 text-xs text-gold">przykład</span> : null}
+                          </p>
+                          <div className="flex flex-wrap gap-1 rounded-lg bg-paper px-1.5 py-1 ring-1 ring-line">
+                            <Button variant="ghost" onClick={() => setEditing(athlete.id)}>Edytuj</Button>
+                            <Button
+                              variant="ghost"
+                              onClick={() => setActive({ athleteId: athlete.id as Id<"athletes">, active: !athlete.active })}
+                            >
+                              {athlete.active ? "Ukryj" : "Przywróć"}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         )}
       </Panel>
     </div>
@@ -478,15 +530,17 @@ function ExerciseEditor() {
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     setError(null);
     try {
       await createExercise({
-        name: String(form.get("name") ?? ""),
-        unit: String(form.get("unit") ?? ""),
-        higherIsBetter: form.get("higherIsBetter") === "on",
+        name: String(data.get("name") ?? ""),
+        unit: String(data.get("unit") ?? ""),
+        description: String(data.get("description") ?? ""),
+        higherIsBetter: data.get("higherIsBetter") === "on",
       });
-      event.currentTarget.reset();
+      form.reset();
     } catch (cause) {
       setError(errorText(cause));
     }
@@ -502,6 +556,9 @@ function ExerciseEditor() {
           </Field>
           <Field label="Jednostka" hint="Na przykład s, cm, m, powt., poziom.">
             <TextField name="unit" required placeholder="s" />
+          </Field>
+          <Field label="Opis" hint="Opcjonalnie. Jak wykonać pomiar.">
+            <TextArea name="description" maxLength={280} placeholder="Sprint na 30 m ze startu wysokiego." />
           </Field>
           <label className="flex items-center gap-2 text-sm">
             <input name="higherIsBetter" type="checkbox" defaultChecked className="size-4 accent-pine" />
@@ -529,6 +586,7 @@ function ExerciseEditor() {
                           exerciseId: exercise.id as Id<"exercises">,
                           name: String(form.get("name") ?? ""),
                           unit: String(form.get("unit") ?? ""),
+                          description: String(form.get("description") ?? ""),
                           higherIsBetter: form.get("higherIsBetter") === "on",
                         });
                         setEditing(null);
@@ -539,6 +597,7 @@ function ExerciseEditor() {
                   >
                     <TextField name="name" defaultValue={exercise.name} required />
                     <TextField name="unit" defaultValue={exercise.unit} required />
+                    <TextArea name="description" defaultValue={exercise.description} maxLength={280} placeholder="Opis pomiaru" />
                     <label className="flex items-center gap-2 text-sm">
                       <input name="higherIsBetter" type="checkbox" defaultChecked={exercise.higherIsBetter} className="size-4 accent-pine" />
                       Wyższy wynik jest lepszy
@@ -546,7 +605,7 @@ function ExerciseEditor() {
                     <Button type="submit">Zapisz</Button>
                   </form>
                 ) : (
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <p className="font-medium">
                         {exercise.name}
@@ -555,8 +614,9 @@ function ExerciseEditor() {
                       <p className="text-sm text-muted">
                         {exercise.unit} · {directionCopy(exercise.higherIsBetter)}
                       </p>
+                      {exercise.description ? <p className="mt-1 text-sm leading-6 text-muted">{exercise.description}</p> : null}
                     </div>
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1 rounded-lg bg-paper px-1.5 py-1 ring-1 ring-line">
                       <Button variant="ghost" disabled={index === 0} onClick={() => moveExercise({ exerciseId: exercise.id as Id<"exercises">, direction: "up" })}>
                         Wyżej
                       </Button>
@@ -598,71 +658,128 @@ function ExerciseEditor() {
 
 function GroupsEditor() {
   const groups = useQuery(api.groups.listManage);
-  const setPassword = useMutation(api.groups.setPassword);
+  const createGroup = useMutation(api.groups.create);
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [name, setName] = useState("");
+
+  async function onCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextName = name;
+    setCreateError(null);
+    try {
+      await createGroup({ name: nextName });
+      setName("");
+    } catch (cause) {
+      setCreateError(errorText(cause));
+    }
+  }
 
   return (
-    <Panel>
-      <h2 className="font-serif text-2xl">Hasła grup</h2>
-      <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-        Każda grupa ma własne hasło. Po jego wpisaniu widać tylko osoby z tej grupy. Starego hasła nie da się odczytać.
-      </p>
-      {groups === undefined ? (
-        <div className="mt-4 h-40 animate-pulse rounded-2xl bg-paper" />
-      ) : groups.length === 0 ? (
-        <p className="mt-4 text-sm text-muted">Najpierw dodaj podopiecznego i wpisz mu grupę.</p>
-      ) : (
-        <ul className="mt-4 flex flex-col gap-3">
-          {groups.map((group) => (
-            <li key={group.name} className="rounded-2xl border border-line px-4 py-3">
-              <form
-                className="flex flex-col gap-3 sm:flex-row sm:items-end"
-                onSubmit={async (event) => {
-                  event.preventDefault();
-                  const form = new FormData(event.currentTarget);
-                  const password = String(form.get("password") ?? "");
-                  setPending(group.name);
-                  setStatus(null);
-                  setError(null);
-                  try {
-                    await setPassword({ name: group.name, password });
-                    event.currentTarget.reset();
-                    setStatus(`Hasło grupy ${group.name} zostało zapisane. Poprzednie wejścia do tej grupy wygasły.`);
-                  } catch (cause) {
-                    setError(errorText(cause));
-                  } finally {
-                    setPending(null);
-                  }
-                }}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">{group.name}</p>
-                  <p className="text-sm text-muted">{group.hasPassword ? "Hasło ustawione" : "Brak hasła"}</p>
-                </div>
-                <TextField
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={4}
-                  maxLength={80}
-                  placeholder="Nowe hasło"
-                  aria-label={`Hasło grupy ${group.name}`}
-                  required
-                  className="sm:max-w-64"
+    <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <Panel>
+        <h2 className="font-serif text-2xl">Nowa grupa</h2>
+        <p className="mt-2 text-sm leading-6 text-muted">Grupy powstają tylko tutaj. Potem przypisuje się do nich osoby.</p>
+        <form onSubmit={onCreate} className="mt-4 flex flex-col gap-4">
+          <Field label="Nazwa" hint="Na przykład U16 albo Senior.">
+            <TextField name="name" required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          {createError ? <p className="text-sm text-clay">{createError}</p> : null}
+          <Button type="submit">Dodaj grupę</Button>
+        </form>
+      </Panel>
+      <Panel>
+        <h2 className="font-serif text-2xl">Hasła grup</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
+          Każda grupa ma własne hasło. Po jego wpisaniu widać tylko osoby z tej grupy. Starego hasła nie da się odczytać.
+        </p>
+        {groups === undefined ? (
+          <div className="mt-4 h-40 animate-pulse rounded-2xl bg-paper" />
+        ) : groups.length === 0 ? (
+          <p className="mt-4 text-sm text-muted">Nie ma jeszcze żadnej grupy.</p>
+        ) : (
+          <ul className="mt-4 flex flex-col gap-3">
+            {groups.map((group) => (
+              <li key={group.name} className="rounded-2xl border border-line px-4 py-3">
+                <GroupPasswordForm
+                  name={group.name}
+                  hasPassword={group.hasPassword}
+                  pending={pending === group.name}
+                  onPending={setPending}
+                  onStatus={setStatus}
+                  onError={setError}
                 />
-                <Button type="submit" disabled={pending === group.name}>
-                  {pending === group.name ? "Zapisywanie…" : "Ustaw hasło"}
-                </Button>
-              </form>
-            </li>
-          ))}
-        </ul>
-      )}
-      {status ? <p className="mt-4 text-sm text-muted">{status}</p> : null}
-      {error ? <p className="mt-4 text-sm text-clay">{error}</p> : null}
-    </Panel>
+              </li>
+            ))}
+          </ul>
+        )}
+        {status ? <p className="mt-4 text-sm text-muted">{status}</p> : null}
+        {error ? <p className="mt-4 text-sm text-clay">{error}</p> : null}
+      </Panel>
+    </div>
+  );
+}
+
+function GroupPasswordForm({
+  name,
+  hasPassword,
+  pending,
+  onPending,
+  onStatus,
+  onError,
+}: {
+  name: string;
+  hasPassword: boolean;
+  pending: boolean;
+  onPending: (name: string | null) => void;
+  onStatus: (message: string | null) => void;
+  onError: (message: string | null) => void;
+}) {
+  const setPassword = useMutation(api.groups.setPassword);
+  const [password, setPasswordValue] = useState("");
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const nextPassword = password;
+    onPending(name);
+    onStatus(null);
+    onError(null);
+    try {
+      await setPassword({ name, password: nextPassword });
+      setPasswordValue("");
+      onStatus(`Hasło grupy ${name} zostało zapisane. Poprzednie wejścia do tej grupy wygasły.`);
+    } catch (cause) {
+      onError(errorText(cause));
+    } finally {
+      onPending(null);
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={onSubmit}>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{name}</p>
+        <p className="text-sm text-muted">{hasPassword ? "Hasło ustawione" : "Brak hasła"}</p>
+      </div>
+      <TextField
+        name="password"
+        type="password"
+        autoComplete="new-password"
+        minLength={4}
+        maxLength={80}
+        placeholder="Nowe hasło"
+        aria-label={`Hasło grupy ${name}`}
+        required
+        value={password}
+        onChange={(event) => setPasswordValue(event.target.value)}
+        className="sm:max-w-64"
+      />
+      <Button type="submit" disabled={pending}>
+        {pending ? "Zapisywanie…" : "Ustaw hasło"}
+      </Button>
+    </form>
   );
 }
 
@@ -734,7 +851,7 @@ function AccountPanel({ username, canSeed }: { username: string; canSeed: boolea
       <Panel>
         <h2 className="font-serif text-2xl">Dane przykładowe</h2>
         <p className="mt-2 text-sm leading-6 text-muted">
-          Dwanaście osób, pięć ćwiczeń i sześć kwartałów od 2025 Q1 do 2026 Q2. Wczytanie działa tylko na pustej liście osób i kwartałów.
+          Dwanaście osób, pięć ćwiczeń i sześć testów od marca 2025 do czerwca 2026. Wczytanie działa tylko na pustej liście osób i testów.
         </p>
         <Button
           className="mt-5"
@@ -745,7 +862,7 @@ function AccountPanel({ username, canSeed }: { username: string; canSeed: boolea
             setStatus(null);
             try {
               const result = await loadSamples({});
-              setStatus(result.seeded ? `Wczytano ${result.athletes} osób i ${result.results} wyników.` : "Przykład można wczytać tylko, gdy nie ma jeszcze osób ani kwartałów.");
+              setStatus(result.seeded ? `Wczytano ${result.athletes} osób i ${result.results} wyników.` : "Przykład można wczytać tylko, gdy nie ma jeszcze osób ani testów.");
             } catch (cause) {
               setStatus(errorText(cause));
             } finally {

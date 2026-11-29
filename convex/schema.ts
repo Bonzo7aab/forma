@@ -24,6 +24,7 @@ export default defineSchema({
   exercises: defineTable({
     name: v.string(),
     unit: v.string(),
+    description: v.optional(v.string()),
     higherIsBetter: v.boolean(),
     sortOrder: v.number(),
     active: v.boolean(),
@@ -38,6 +39,7 @@ export default defineSchema({
     sample: v.boolean(),
   })
     .index("by_year_and_quarter", ["year", "quarter"])
+    .index("by_testedAt", ["testedAt"])
     .index("by_sample", ["sample"]),
   results: defineTable({
     athleteId: v.id("athletes"),
@@ -54,6 +56,12 @@ export default defineSchema({
     name: v.string(),
     passwordHash: v.string(),
   }).index("by_name", ["name"]),
+  groupImages: defineTable({
+    groupId: v.id("groups"),
+    imageId: v.id("_storage"),
+    takenAt: v.optional(v.number()),
+    sortOrder: v.optional(v.number()),
+  }).index("by_group", ["groupId"]),
   groupSessions: defineTable({
     groupId: v.id("groups"),
     tokenHash: v.string(),

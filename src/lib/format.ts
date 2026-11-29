@@ -28,8 +28,17 @@ export function formatDate(timestamp: number) {
   }).format(timestamp);
 }
 
-export function sessionLabel(session: { year: number; quarter: number }) {
-  return `${session.year} Q${session.quarter}`;
+export function sessionLabel(session: { testedAt: number }) {
+  return formatDate(session.testedAt);
+}
+
+export function sessionTick(session: { testedAt: number }) {
+  return new Intl.DateTimeFormat("pl-PL", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    timeZone: "UTC",
+  }).format(session.testedAt);
 }
 
 export function directionCopy(higherIsBetter: boolean) {
@@ -49,6 +58,13 @@ export function dateInputToUtc(isoDate: string) {
 
 export function utcToDateInput(timestamp: number) {
   return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+export function todayInput() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function errorText(error: unknown) {

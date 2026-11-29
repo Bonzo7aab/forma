@@ -75,7 +75,24 @@ body {
   transition-delay: 160ms;
 }
 
+@keyframes tab-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.tab-fade {
+  animation: tab-fade 220ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .tab-fade {
+    animation: none;
+  }
+
   .group-panel,
   .group-panel-body {
     transition: none;

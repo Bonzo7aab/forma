@@ -1,13 +1,14 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requireAdmin } from "./lib/guard";
-import { requiredText } from "./lib/text";
+import { optionalText, requiredText } from "./lib/text";
 import { exerciseView } from "./validators";
 
 function present(exercise: {
   _id: import("./_generated/dataModel").Id<"exercises">;
   name: string;
   unit: string;
+  description?: string;
   higherIsBetter: boolean;
   sortOrder: number;
   active: boolean;
@@ -16,6 +17,7 @@ function present(exercise: {
     id: exercise._id,
     name: exercise.name,
     unit: exercise.unit,
+    description: exercise.description ?? "",
     higherIsBetter: exercise.higherIsBetter,
     sortOrder: exercise.sortOrder,
     active: exercise.active,
@@ -40,6 +42,7 @@ export const create = mutation({
   args: {
     name: v.string(),
     unit: v.string(),
+    description: v.string(),
     higherIsBetter: v.boolean(),
   },
   returns: v.id("exercises"),
@@ -50,6 +53,7 @@ export const create = mutation({
     return await ctx.db.insert("exercises", {
       name: requiredText(args.name, 2, 80, "Nazwa ćwiczenia"),
       unit: requiredText(args.unit, 1, 16, "Jednostka"),
+      description: optionalText(args.description, 280, "Opis"),
       higherIsBetter: args.higherIsBetter,
       sortOrder,
       active: true,
@@ -62,6 +66,7 @@ export const update = mutation({
     exerciseId: v.id("exercises"),
     name: v.string(),
     unit: v.string(),
+    description: v.string(),
     higherIsBetter: v.boolean(),
   },
   returns: v.null(),
@@ -74,6 +79,7 @@ export const update = mutation({
     await ctx.db.patch("exercises", exercise._id, {
       name: requiredText(args.name, 2, 80, "Nazwa ćwiczenia"),
       unit: requiredText(args.unit, 1, 16, "Jednostka"),
+      description: optionalText(args.description, 280, "Opis"),
       higherIsBetter: args.higherIsBetter,
     });
     return null;

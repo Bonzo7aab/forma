@@ -19,6 +19,7 @@ export const exerciseView = v.object({
   id: v.id("exercises"),
   name: v.string(),
   unit: v.string(),
+  description: v.string(),
   higherIsBetter: v.boolean(),
   sortOrder: v.number(),
   active: v.boolean(),

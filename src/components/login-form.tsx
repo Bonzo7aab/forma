@@ -39,15 +39,15 @@ export function LoginForm() {
       <section className="flex flex-col justify-between bg-pine px-6 py-8 text-paper sm:px-10 lg:px-14 lg:py-12">
         <Logo tone="paper" />
         <div className="max-w-xl py-12">
-          <p className="text-xs uppercase tracking-[0.22em] text-paper/60">Kwartalne testy</p>
+          <p className="text-xs uppercase tracking-[0.22em] text-paper/60">Testy sprawności</p>
           <h1 className="mt-4 font-serif text-4xl leading-[1.05] tracking-tight sm:text-6xl">
-            Cztery pomiary w roku. Wyraźny obraz rozwoju.
+            Każdy test na osi czasu. Wyraźny obraz rozwoju.
           </h1>
           <p className="mt-6 max-w-md text-base leading-7 text-paper/75">
             Goście oglądają wyniki. Zapisywać pomiary, osoby i ćwiczenia może tylko administrator.
           </p>
         </div>
-        <p className="text-sm text-paper/60">5 ćwiczeń · kolejne kwartały · jedna oś czasu</p>
+        <p className="text-sm text-paper/60">5 ćwiczeń · kolejne testy · jedna oś czasu</p>
       </section>
       <section className="flex items-center bg-paper px-6 py-12">
         <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-sm flex-col gap-5">
@@ -58,7 +58,7 @@ export function LoginForm() {
             <p className="mt-2 text-sm leading-6 text-muted">
               {creating
                 ? "To konto powstaje tylko raz. Potem rejestracja jest zamknięta."
-                : "Zaloguj się, aby wpisać wyniki kolejnego kwartału."}
+                : "Zaloguj się, aby wpisać wyniki kolejnego testu."}
             </p>
           </div>
           <Field label="Login" hint="Może wyglądać jak e-mail. Minimum jeden znak, bez spacji na brzegach.">

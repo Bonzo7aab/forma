@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin } from "./lib/guard";
 import { hashPassword, randomToken, sha256, verifyPassword } from "./lib/secret";
@@ -12,7 +12,9 @@ const groupSummary = v.object({
   hasPassword: v.boolean(),
 });
 
-async function namesInUse(ctx: QueryCtx, activeOnly: boolean) {
+type ReadCtx = QueryCtx | MutationCtx;
+
+async function namesInUse(ctx: ReadCtx, activeOnly: boolean) {
   const active = await ctx.db
     .query("athletes")
     .withIndex("by_active", (q) => q.eq("active", true))
@@ -25,6 +27,14 @@ async function namesInUse(ctx: QueryCtx, activeOnly: boolean) {
         .take(200);
   return [...new Set([...active, ...hidden].map((athlete) => athlete.group).filter((name) => name.length > 0))].sort(
     (left, right) => left.localeCompare(right, "pl"),
+  );
+}
+
+export async function knownGroupNames(ctx: ReadCtx) {
+  const fromAthletes = await namesInUse(ctx, false);
+  const rows = await ctx.db.query("groups").take(200);
+  return [...new Set([...fromAthletes, ...rows.map((row) => row.name)])].sort((left, right) =>
+    left.localeCompare(right, "pl"),
   );
 }
 
@@ -51,7 +61,22 @@ export const listManage = query({
   returns: v.array(groupSummary),
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    return summarize(ctx, await namesInUse(ctx, false));
+    return summarize(ctx, await knownGroupNames(ctx));
+  },
+});
+
+export const create = mutation({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const name = requiredText(args.name, 1, 40, "Grupa");
+    const known = await knownGroupNames(ctx);
+    if (known.includes(name)) {
+      throw new ConvexError("Ta grupa już istnieje.");
+    }
+    await ctx.db.insert("groups", { name, passwordHash: "" });
+    return null;
   },
 });
 
@@ -64,9 +89,9 @@ export const setPassword = mutation({
     if (args.password.length < 4 || args.password.length > 80) {
       throw new ConvexError("Hasło grupy musi mieć od 4 do 80 znaków.");
     }
-    const known = await namesInUse(ctx, false);
+    const known = await knownGroupNames(ctx);
     if (!known.includes(name)) {
-      throw new ConvexError("Najpierw przypisz tę grupę podopiecznemu.");
+      throw new ConvexError("Najpierw dodaj tę grupę.");
     }
     const passwordHash = await hashPassword(args.password);
     const existing = await ctx.db

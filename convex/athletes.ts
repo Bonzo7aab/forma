@@ -1,7 +1,9 @@
 import { ConvexError, v } from "convex/values";
+import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { knownGroupNames } from "./groups";
 import { requireAdmin } from "./lib/guard";
-import { optionalText, requiredText } from "./lib/text";
+import { requiredText } from "./lib/text";
 import { athleteView } from "./validators";
 
 function present(athlete: {
@@ -39,6 +41,15 @@ export const listManage = query({
   },
 });
 
+async function existingGroup(ctx: MutationCtx, group: string) {
+  const name = requiredText(group, 1, 40, "Grupa");
+  const known = await knownGroupNames(ctx);
+  if (!known.includes(name)) {
+    throw new ConvexError("Wybierz grupę z listy. Nowe grupy dodaje się w zakładce Grupy.");
+  }
+  return name;
+}
+
 export const create = mutation({
   args: { name: v.string(), group: v.string() },
   returns: v.id("athletes"),
@@ -46,7 +57,7 @@ export const create = mutation({
     await requireAdmin(ctx);
     return await ctx.db.insert("athletes", {
       name: requiredText(args.name, 2, 80, "Imię i nazwisko"),
-      group: optionalText(args.group, 40, "Grupa"),
+      group: await existingGroup(ctx, args.group),
       active: true,
       sample: false,
     });
@@ -68,7 +79,7 @@ export const update = mutation({
     }
     await ctx.db.patch("athletes", athlete._id, {
       name: requiredText(args.name, 2, 80, "Imię i nazwisko"),
-      group: optionalText(args.group, 40, "Grupa"),
+      group: await existingGroup(ctx, args.group),
     });
     return null;
   },

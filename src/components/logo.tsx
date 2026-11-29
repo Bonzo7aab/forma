@@ -8,12 +8,21 @@ const quarters = [
   "M3.69 18.29A16.4 16.4 0 0 1 18.29 3.69L19.14 11.84A8.2 8.2 0 0 0 11.84 19.14Z",
 ];
 
-export function Logo({ tone = "ink", compact = false }: { tone?: "ink" | "paper"; compact?: boolean }) {
+export function Logo({
+  tone = "ink",
+  compact = false,
+  onClick,
+}: {
+  tone?: "ink" | "paper";
+  compact?: boolean;
+  onClick?: () => void;
+}) {
   const onDark = tone === "paper";
 
   return (
     <Link
       href="/"
+      onClick={onClick}
       className="flex items-center gap-2.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pine sm:gap-3"
     >
       <Mark onDark={onDark} className={compact ? "size-9 sm:size-11" : "size-11"} />

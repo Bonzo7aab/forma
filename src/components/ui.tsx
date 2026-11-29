@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -32,6 +32,18 @@ export function TextField({ className, ...props }: InputHTMLAttributes<HTMLInput
     <input
       className={cn(
         "h-11 w-full rounded-xl border border-line bg-card px-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-pine",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      className={cn(
+        "min-h-24 w-full resize-y rounded-xl border border-line bg-card px-3 py-2 text-sm text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-pine",
         className,
       )}
       {...props}
