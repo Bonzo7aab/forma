@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Outfit } from "next/font/google";
 import { Suspense } from "react";
+import { RegisterServiceWorker } from "@/components/register-sw";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { siteOrigin } from "@/lib/site";
 import "./globals.css";
@@ -25,6 +26,14 @@ export const metadata: Metadata = {
   },
   description,
   applicationName: "Forma",
+  appleWebApp: {
+    capable: true,
+    title: "Forma",
+    statusBarStyle: "default",
+  },
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
 };
 
 export const viewport: Viewport = {
@@ -35,6 +44,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pl" className={`${outfit.variable} ${fraunces.variable} h-full antialiased`}>
       <body className="min-h-full">
+        <RegisterServiceWorker />
         <Suspense fallback={<div className="min-h-screen bg-paper" />}>
           <ConvexAuthNextjsServerProvider>{children}</ConvexAuthNextjsServerProvider>
         </Suspense>
