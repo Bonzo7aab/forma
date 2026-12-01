@@ -5,14 +5,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { FunctionReturnType } from "convex/server";
+import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { GroupPhotoGallery, GroupPhotoStrip } from "@/components/group-photos";
 import { Header } from "@/components/header";
-import { Button, TextField } from "@/components/ui";
+import { Button, Field, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { directionCopy, errorText, formatDelta, formatValue, scoreTone, sessionLabel, sessionTick } from "@/lib/format";
+import { dateInputToUtc, directionCopy, errorText, formatDelta, formatValue, scoreTone, sessionLabel, sessionTick, todayInput } from "@/lib/format";
 
 type GroupBoard = Extract<FunctionReturnType<typeof api.board.forGroup>, { ok: true }>;
+type TimelineSession = GroupBoard["sessions"][number] | GroupBoard["personalSessions"][number];
 
 export function Board({ token, onLeave }: { token: string; onLeave: () => void }) {
   const data = useQuery(api.board.forGroup, { token });
@@ -38,6 +40,7 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
   );
 
   const selected = filtered.find((athlete) => athlete.id === requested) ?? filtered[0] ?? null;
+  const measurementCount = selected ? timeline(data, selected.id).length : data.sessions.length;
   const exercise = data.exercises.find((item) => item.id === exerciseId) ?? data.exercises[0] ?? null;
   const session = data.sessions.find((item) => item.id === sessionId) ?? data.sessions.at(-1) ?? null;
   const hasSamples = data.athletes.some((athlete) => athlete.sample);
@@ -97,7 +100,7 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
               </h1>
               <p className="mt-2 text-sm text-muted">
                 {mode === "osoba"
-                  ? `${selected?.group || "Bez grupy"} · ${data.sessions.length} ${pluralSessions(data.sessions.length)}`
+                  ? `${selected?.group || "Bez grupy"} · ${measurementCount} ${pluralSessions(measurementCount)}`
                   : mode === "zdjecia"
                     ? "Tylko osoby z tej grupy je widzą."
                     : "Porównanie wyników z wybranego testu"}
@@ -319,6 +322,13 @@ function PersonView({
   exerciseId: string;
   onExercise: (id: string) => void;
 }) {
+  const viewer = useQuery(api.currentUser.viewer);
+  const removeSession = useMutation(api.sessions.remove);
+  const sessions = timeline(data, athleteId);
+  const tableSessions = sessions.filter((session) =>
+    data.exercises.some((exercise) => lookup(data, athleteId, exercise.id, session.id) !== null),
+  );
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const exercise = data.exercises.find((item) => item.id === exerciseId) ?? data.exercises[0];
   const compared = data.exercises.filter((item) => {
     const pair = seriesEnds(data, athleteId, item.id);
@@ -330,8 +340,21 @@ function PersonView({
     return scoreTone(pair.latest.value, pair.previous.value, item.higherIsBetter) === "up";
   }).length;
 
+  async function onRemove(sessionId: string) {
+    const personal = data.personalSessions.find((item) => item.id === sessionId && item.athleteId === athleteId);
+    if (!personal) return;
+    setRemoveError(null);
+    try {
+      await removeSession({ sessionId: personal.id });
+    } catch (cause) {
+      setRemoveError(errorText(cause));
+    }
+  }
+
   return (
     <div className="mt-8 flex flex-col gap-6">
+      <RecordHistory data={data} athleteId={athleteId} />
+      {removeError ? <p className="text-sm text-clay">{removeError}</p> : null}
       {compared > 0 ? (
         <p className="text-sm text-muted">
           <span className="font-medium text-ink">{improved} z {compared}</span> ćwiczeń lepszych niż w poprzednim teście.
@@ -340,7 +363,7 @@ function PersonView({
         <p className="text-sm text-muted">Pierwszy pomiar tej osoby — porównanie pojawi się przy kolejnym teście.</p>
       )}
       <div className="sm:hidden">
-        <PersonTable data={data} athleteId={athleteId} />
+        <PersonTable data={data} athleteId={athleteId} sessions={tableSessions} onRemove={viewer ? onRemove : undefined} />
       </div>
       <div className="flex min-w-0 snap-x gap-3 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] sm:grid sm:snap-none sm:grid-cols-2 sm:overflow-visible sm:pb-0 xl:grid-cols-5 [&::-webkit-scrollbar]:hidden">
         {data.exercises.map((item) => {
@@ -379,11 +402,11 @@ function PersonView({
             {exercise.description ? <p className="mt-2 max-w-xl text-sm leading-6 text-muted">{exercise.description}</p> : null}
           </div>
         </div>
-        <ProgressChart data={data} athleteId={athleteId} exercise={exercise} />
-        <QuarterList data={data} athleteId={athleteId} exercise={exercise} />
+        <ProgressChart data={data} athleteId={athleteId} exercise={exercise} sessions={sessions} />
+        <QuarterList data={data} athleteId={athleteId} exercise={exercise} sessions={sessions} />
       </article>
       <div className="hidden sm:block print:block">
-        <PersonTable data={data} athleteId={athleteId} />
+        <PersonTable data={data} athleteId={athleteId} sessions={tableSessions} onRemove={viewer ? onRemove : undefined} />
       </div>
     </div>
   );
@@ -493,7 +516,18 @@ function GroupView({
   );
 }
 
-function PersonTable({ data, athleteId }: { data: GroupBoard; athleteId: string }) {
+function PersonTable({
+  data,
+  athleteId,
+  sessions,
+  onRemove,
+}: {
+  data: GroupBoard;
+  athleteId: string;
+  sessions: TimelineSession[];
+  onRemove?: (sessionId: string) => void;
+}) {
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   return (
     <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card">
       <table className="w-full min-w-[640px] border-collapse text-sm">
@@ -501,9 +535,25 @@ function PersonTable({ data, athleteId }: { data: GroupBoard; athleteId: string 
         <thead>
           <tr className="border-b border-line text-left text-xs uppercase tracking-[0.14em] text-muted">
             <th className="sticky left-0 bg-card px-4 py-3 font-medium">Ćwiczenie</th>
-            {data.sessions.map((session) => (
+            {sessions.map((session) => (
               <th key={session.id} className="px-4 py-3 font-medium">
                 {sessionLabel(session)}
+                {"athleteId" in session && onRemove ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmId === session.id) {
+                        setConfirmId(null);
+                        onRemove(session.id);
+                        return;
+                      }
+                      setConfirmId(session.id);
+                    }}
+                    className="mt-1 block text-xs font-normal normal-case tracking-normal text-clay print:hidden"
+                  >
+                    {confirmId === session.id ? "Potwierdź" : "Usuń"}
+                  </button>
+                ) : null}
               </th>
             ))}
           </tr>
@@ -512,9 +562,9 @@ function PersonTable({ data, athleteId }: { data: GroupBoard; athleteId: string 
           {data.exercises.map((item) => (
             <tr key={item.id} className="border-b border-line/70 last:border-0">
               <th className="sticky left-0 bg-card px-4 py-3 text-left font-medium">{item.name}</th>
-              {data.sessions.map((session, index) => {
+              {sessions.map((session, index) => {
                 const value = lookup(data, athleteId, item.id, session.id);
-                const previousSession = data.sessions[index - 1];
+                const previousSession = sessions[index - 1];
                 const previous = previousSession ? lookup(data, athleteId, item.id, previousSession.id) : null;
                 const tone = value !== null && previous !== null ? scoreTone(value, previous, item.higherIsBetter) : "flat";
                 return (
@@ -540,12 +590,14 @@ function ProgressChart({
   data,
   athleteId,
   exercise,
+  sessions,
 }: {
   data: GroupBoard;
   athleteId: string;
   exercise: GroupBoard["exercises"][number];
+  sessions: TimelineSession[];
 }) {
-  const points = data.sessions.map((session) => ({
+  const points = sessions.map((session) => ({
     label: sessionLabel(session),
     tick: sessionTick(session),
     value: lookup(data, athleteId, exercise.id, session.id),
@@ -639,6 +691,11 @@ function TrendMark({ tone, inverted }: { tone: "up" | "down" | "flat"; inverted:
   );
 }
 
+function timeline(data: GroupBoard, athleteId: string) {
+  const personal = data.personalSessions.filter((session) => session.athleteId === athleteId);
+  return [...data.sessions, ...personal].sort((left, right) => left.testedAt - right.testedAt);
+}
+
 function lookup(data: GroupBoard, athleteId: string, exerciseId: string, sessionId: string) {
   const result = data.results.find(
     (item) => item.athleteId === athleteId && item.exerciseId === exerciseId && item.sessionId === sessionId,
@@ -647,12 +704,12 @@ function lookup(data: GroupBoard, athleteId: string, exerciseId: string, session
 }
 
 function seriesEnds(data: GroupBoard, athleteId: string, exerciseId: string) {
-  const points = data.sessions
+  const points = timeline(data, athleteId)
     .map((session) => {
       const value = lookup(data, athleteId, exerciseId, session.id);
       return value === null ? null : { session, value };
     })
-    .filter((point): point is { session: GroupBoard["sessions"][number]; value: number } => point !== null);
+    .filter((point): point is { session: TimelineSession; value: number } => point !== null);
   return {
     latest: points.at(-1) ?? null,
     previous: points.length > 1 ? points[points.length - 2] : null,
@@ -677,19 +734,21 @@ function QuarterList({
   data,
   athleteId,
   exercise,
+  sessions,
 }: {
   data: GroupBoard;
   athleteId: string;
   exercise: GroupBoard["exercises"][number];
+  sessions: TimelineSession[];
 }) {
   return (
     <ul className="mt-2 divide-y divide-line border-t border-line sm:hidden print:hidden">
-      {data.sessions.map((session, index) => {
+      {sessions.map((session, index) => {
         const value = lookup(data, athleteId, exercise.id, session.id);
-        const previousSession = data.sessions[index - 1];
+        const previousSession = sessions[index - 1];
         const previous = previousSession ? lookup(data, athleteId, exercise.id, previousSession.id) : null;
         const tone = value !== null && previous !== null ? scoreTone(value, previous, exercise.higherIsBetter) : "flat";
-        const latest = index === data.sessions.length - 1;
+        const latest = index === sessions.length - 1;
         return (
           <li key={session.id} className={cn("flex items-baseline justify-between gap-3 py-3", latest && "font-medium")}>
             <span>
@@ -710,6 +769,157 @@ function QuarterList({
       })}
     </ul>
   );
+}
+
+function RecordHistory({ data, athleteId }: { data: GroupBoard; athleteId: string }) {
+  const viewer = useQuery(api.currentUser.viewer);
+  const record = useMutation(api.sessions.recordForAthlete);
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(todayInput);
+  const [note, setNote] = useState("");
+  const [scores, setScores] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  if (!viewer) return null;
+
+  const testedAt = dateInputToUtc(date);
+  const sharedClash = data.sessions.some((session) => session.testedAt === testedAt);
+  const existing = data.personalSessions.find(
+    (session) => session.athleteId === athleteId && session.testedAt === testedAt,
+  );
+
+  function fillDate(next: string) {
+    setDate(next);
+    setError(null);
+    const stamp = dateInputToUtc(next);
+    const personal = data.personalSessions.find(
+      (session) => session.athleteId === athleteId && session.testedAt === stamp,
+    );
+    if (!personal) {
+      setNote("");
+      setScores({});
+      return;
+    }
+    setNote(personal.note);
+    const nextScores: Record<string, string> = {};
+    for (const exercise of data.exercises) {
+      const value = lookup(data, athleteId, exercise.id, personal.id);
+      if (value !== null) nextScores[exercise.id] = String(value);
+    }
+    setScores(nextScores);
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sharedClash) return;
+    setError(null);
+    let entries;
+    try {
+      entries = data.exercises.map((exercise) => ({
+        exerciseId: exercise.id as Id<"exercises">,
+        value: parseMeasurement(scores[exercise.id] ?? "", exercise.name),
+      }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : errorText(cause));
+      return;
+    }
+    if (entries.every((entry) => entry.value === null)) {
+      setError("Wpisz przynajmniej jeden wynik.");
+      return;
+    }
+    setPending(true);
+    try {
+      await record({
+        athleteId: athleteId as Id<"athletes">,
+        testedAt,
+        note,
+        entries,
+      });
+      setOpen(false);
+      setNote("");
+      setScores({});
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message.startsWith("Wynik") ? cause.message : errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          fillDate(todayInput());
+        }}
+        className="no-print flex h-10 items-center self-start rounded-full border border-dashed border-pine/40 bg-card px-4 text-sm font-medium text-pine hover:border-pine"
+      >
+        Dodaj pomiar
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="no-print flex flex-col gap-4 rounded-3xl border border-line bg-card p-4 sm:p-5">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Data pomiaru">
+          <TextField type="date" value={date} onChange={(event) => fillDate(event.target.value)} required />
+        </Field>
+        <Field label="Notatka">
+          <TextField value={note} onChange={(event) => setNote(event.target.value)} placeholder="Opcjonalnie" />
+        </Field>
+      </div>
+      {data.exercises.length === 0 ? (
+        <p className="text-sm text-muted">Najpierw dodaj ćwiczenia.</p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {data.exercises.map((exercise) => (
+            <Field key={exercise.id} label={`${exercise.name} (${exercise.unit})`}>
+              <TextField
+                inputMode="decimal"
+                value={scores[exercise.id] ?? ""}
+                aria-label={exercise.name}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setScores((current) => ({ ...current, [exercise.id]: value }));
+                }}
+              />
+            </Field>
+          ))}
+        </div>
+      )}
+      {existing ? <p className="text-sm text-muted">Ten pomiar już jest. Zapis zaktualizuje wyniki.</p> : null}
+      {sharedClash ? <p className="text-sm text-clay">Na ten dzień jest już test.</p> : null}
+      {error ? <p className="text-sm text-clay">{error}</p> : null}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={pending || sharedClash || data.exercises.length === 0}>
+          {pending ? "Zapisywanie…" : "Zapisz"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setOpen(false);
+            setError(null);
+          }}
+        >
+          Anuluj
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function parseMeasurement(raw: string, exercise: string) {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed.replace(",", "."));
+  if (!Number.isFinite(value) || value <= 0 || value > 100000) {
+    throw new Error(`Wynik „${exercise}” musi być liczbą większą od zera.`);
+  }
+  return value;
 }
 
 function pluralAthletes(count: number) {

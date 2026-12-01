@@ -3,23 +3,28 @@ import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
 import { groupFromToken } from "./lib/groupToken";
-import { athleteView, exerciseView, resultView, sessionView } from "./validators";
+import { athleteView, exerciseView, personalSessionView, resultView, sessionView } from "./validators";
 
 const boardFields = {
   athletes: v.array(athleteView),
   exercises: v.array(exerciseView),
   sessions: v.array(sessionView),
+  personalSessions: v.array(personalSessionView),
   results: v.array(resultView),
 };
 
 const boardView = v.object(boardFields);
 
-async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
+async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[], includePersonal: boolean) {
   const exercises = await ctx.db
     .query("exercises")
     .withIndex("by_active_and_order", (q) => q.eq("active", true))
     .take(50);
-  const sessions = await ctx.db.query("sessions").withIndex("by_testedAt").take(40);
+  const sessions = await ctx.db
+    .query("sessions")
+    .withIndex("by_testedAt")
+    .filter((q) => q.eq(q.field("athleteId"), undefined))
+    .take(40);
 
   const visibleAthletes = athletes
     .map((athlete) => ({
@@ -53,6 +58,7 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
     .sort((left, right) => left.testedAt - right.testedAt);
 
   const results = [];
+  const personalSessions = [];
   for (const athlete of visibleAthletes) {
     const rows = await ctx.db
       .query("results")
@@ -67,12 +73,31 @@ async function collectBoard(ctx: QueryCtx, athletes: Doc<"athletes">[]) {
         value: row.value,
       });
     }
+    if (!includePersonal) continue;
+    const owned = await ctx.db
+      .query("sessions")
+      .withIndex("by_athleteId", (q) => q.eq("athleteId", athlete.id))
+      .take(40);
+    for (const session of owned) {
+      if (session.athleteId === undefined) continue;
+      personalSessions.push({
+        id: session._id,
+        year: session.year,
+        quarter: session.quarter,
+        testedAt: session.testedAt,
+        note: session.note,
+        sample: session.sample,
+        athleteId: session.athleteId,
+      });
+    }
   }
+  personalSessions.sort((left, right) => left.testedAt - right.testedAt);
 
   return {
     athletes: visibleAthletes,
     exercises: visibleExercises,
     sessions: visibleSessions,
+    personalSessions,
     results,
   };
 }
@@ -85,7 +110,7 @@ export const overview = query({
       .query("athletes")
       .withIndex("by_active", (q) => q.eq("active", true))
       .take(100);
-    return collectBoard(ctx, athletes);
+    return collectBoard(ctx, athletes, false);
   },
 });
 
@@ -112,6 +137,7 @@ export const forGroup = query({
       ...(await collectBoard(
         ctx,
         athletes.filter((athlete) => athlete.group === group.name),
+        true,
       )),
     };
   },

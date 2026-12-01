@@ -36,6 +36,11 @@ export const sessionView = v.object({
   sample: v.boolean(),
 });
 
+export const personalSessionView = v.object({
+  ...sessionView.fields,
+  athleteId: v.id("athletes"),
+});
+
 export const resultView = v.object({
   id: v.id("results"),
   athleteId: v.id("athletes"),

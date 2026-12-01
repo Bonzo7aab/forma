@@ -39,10 +39,12 @@ export default defineSchema({
     testedAt: v.number(),
     note: v.string(),
     sample: v.boolean(),
+    athleteId: v.optional(v.id("athletes")),
   })
     .index("by_year_and_quarter", ["year", "quarter"])
     .index("by_testedAt", ["testedAt"])
-    .index("by_sample", ["sample"]),
+    .index("by_sample", ["sample"])
+    .index("by_athleteId", ["athleteId"]),
   results: defineTable({
     athleteId: v.id("athletes"),
     exerciseId: v.id("exercises"),
