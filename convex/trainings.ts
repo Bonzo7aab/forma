@@ -488,6 +488,101 @@ export const removeSession = mutation({
   },
 });
 
+function copiedItem(
+  sessionId: Id<"trainingSessions">,
+  blockId: Id<"trainingBlocks">,
+  item: {
+    name: string;
+    muscle: MuscleId;
+    sets: string;
+    reps: string;
+    note: string;
+    exampleExerciseId?: Id<"exampleExercises">;
+  },
+  sortOrder: number,
+) {
+  return {
+    sessionId,
+    blockId,
+    name: item.name,
+    muscle: item.muscle,
+    sets: item.sets,
+    reps: item.reps,
+    note: item.note,
+    sortOrder,
+    ...(item.exampleExerciseId ? { exampleExerciseId: item.exampleExerciseId } : {}),
+  };
+}
+
+export const copyIntoSession = mutation({
+  args: {
+    sourceSessionId: v.id("trainingSessions"),
+    targetSessionId: v.id("trainingSessions"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    if (args.sourceSessionId === args.targetSessionId) {
+      throw new ConvexError("Nie można skopiować treningu do samego siebie.");
+    }
+    const source = await requireSession(ctx, args.sourceSessionId);
+    const target = await requireSession(ctx, args.targetSessionId);
+    const groups = groupedBlocks(await blocksFor(ctx, source._id), await itemsFor(ctx, source._id)).filter(
+      (group) => group.items.length > 0 || group.block.sets.trim() !== "",
+    );
+    if (!groups.some((group) => group.items.length > 0)) {
+      throw new ConvexError("Ten trening nie ma ćwiczeń.");
+    }
+
+    const targetItems = await itemsFor(ctx, target._id);
+    if (targetItems.length === 0) {
+      for (const block of await blocksFor(ctx, target._id)) {
+        await ctx.db.delete("trainingBlocks", block._id);
+      }
+    }
+    const kept = targetItems.length === 0 ? [] : await blocksFor(ctx, target._id);
+    let blockOrder = kept.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
+    for (const { block, items } of groups) {
+      const blockId = await ctx.db.insert("trainingBlocks", {
+        sessionId: target._id,
+        sets: block.sets,
+        sortOrder: blockOrder,
+      });
+      blockOrder += 1;
+      for (let index = 0; index < items.length; index += 1) {
+        await ctx.db.insert("trainingItems", copiedItem(target._id, blockId, items[index], index));
+      }
+    }
+    return null;
+  },
+});
+
+export const copyItemIntoSession = mutation({
+  args: {
+    itemId: v.id("trainingItems"),
+    targetSessionId: v.id("trainingSessions"),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const item = await ctx.db.get("trainingItems", args.itemId);
+    if (item === null) {
+      throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+    }
+    const target = await requireSession(ctx, args.targetSessionId);
+    if (item.sessionId === target._id) {
+      throw new ConvexError("To ćwiczenie jest już w bieżącym treningu.");
+    }
+    await ensureSessionBlocks(ctx, target);
+    const destination = (await blocksFor(ctx, target._id)).at(-1);
+    if (!destination) {
+      throw new ConvexError("Nie znaleziono pakietu w bieżącym treningu.");
+    }
+    await ctx.db.insert("trainingItems", copiedItem(target._id, destination._id, item, await nextSortOrder(ctx, destination._id)));
+    return null;
+  },
+});
+
 async function nextSortOrder(ctx: MutationCtx, blockId: Id<"trainingBlocks">) {
   const items = await itemsForBlock(ctx, blockId);
   return items.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;

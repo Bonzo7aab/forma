@@ -7,7 +7,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
-import { Button, Drawer } from "@/components/ui";
+import { Button, Drawer, Loader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { writeGroupToken } from "@/lib/group-session";
 
@@ -48,7 +48,7 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
       <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
         <Logo compact onClick={() => writeGroupToken(null)} />
         <div className="hidden items-center gap-2 sm:flex">
-          <NavItems layout="bar" viewer={Boolean(viewer)} onAdmin={onAdmin} onPanel={onPanel} onTraining={onTraining} onChangeGroup={onChangeGroup} onSignOut={onSignOut} />
+          <NavItems layout="bar" session={sessionOf(viewer)} onAdmin={onAdmin} onPanel={onPanel} onTraining={onTraining} onChangeGroup={onChangeGroup} onSignOut={onSignOut} />
         </div>
         <button
           type="button"
@@ -74,7 +74,7 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
       <div id="site-menu">
         <NavItems
           layout="menu"
-          viewer={Boolean(viewer)}
+          session={sessionOf(viewer)}
           onAdmin={onAdmin}
           onPanel={onPanel}
           onTraining={onTraining}
@@ -94,9 +94,15 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   );
 }
 
+function sessionOf(viewer: { username: string } | null | undefined) {
+  if (viewer === undefined) return "loading" as const;
+  if (viewer === null) return "out" as const;
+  return "in" as const;
+}
+
 function NavItems({
   layout,
-  viewer,
+  session,
   onAdmin,
   onPanel,
   onTraining,
@@ -104,7 +110,7 @@ function NavItems({
   onSignOut,
 }: {
   layout: "bar" | "menu";
-  viewer: boolean;
+  session: "loading" | "in" | "out";
   onAdmin: boolean;
   onPanel: boolean;
   onTraining: boolean;
@@ -114,7 +120,9 @@ function NavItems({
   const item = layout === "bar" ? "rounded-full px-3 py-1.5 text-sm" : "rounded-xl px-3 py-3 text-base";
   const links = (
     <>
-      {viewer ? (
+      {session === "loading" ? (
+        <Loader compact label="Ładowanie" className="px-3" />
+      ) : session === "in" ? (
         <>
           <Link href="/admin" aria-current={onPanel ? "page" : undefined} className={linkClass(item, onPanel)}>
             Panel
@@ -141,7 +149,7 @@ function NavItems({
       <>
         <nav className="flex items-center gap-1 rounded-full bg-card p-1 ring-1 ring-line">{links}</nav>
         {onChangeGroup ? <Button onClick={onChangeGroup}>Zmień grupę</Button> : null}
-        {viewer ? (
+        {session === "in" ? (
           <Button variant="secondary" onClick={() => void onSignOut()}>
             Wyloguj
           </Button>
@@ -158,7 +166,7 @@ function NavItems({
           Zmień grupę
         </Button>
       ) : null}
-      {viewer ? (
+      {session === "in" ? (
         <Button variant="secondary" className="h-12 w-full" onClick={() => void onSignOut()}>
           Wyloguj
         </Button>

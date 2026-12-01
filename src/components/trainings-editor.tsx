@@ -16,14 +16,14 @@ import {
   weekdayLabel,
   weekdays,
 } from "@/components/training-session";
-import { Button, Drawer, Field, FormSheet, Panel, SelectField, TextField } from "@/components/ui";
+import { Button, Drawer, Field, FormSheet, Loader, Panel, SelectField, TextField } from "@/components/ui";
 import { errorText } from "@/lib/format";
 
 export function TrainingsEditor() {
   const { board, muscles, library, ready } = useTrainingBoard();
 
   if (!ready || board === undefined) {
-    return <div className="h-80 animate-pulse rounded-3xl bg-card" />;
+    return <Loader label="Ładowanie treningów" />;
   }
   if (board.length === 0) {
     return (
@@ -72,6 +72,11 @@ function SlotSection({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historySessionId, setHistorySessionId] = useState<Id<"trainingSessions"> | null>(null);
   const [composer, setComposer] = useState<{ sessionId: Id<"trainingSessions">; token: number } | null>(null);
+  const copyInto = useMutation(api.trainings.copyIntoSession);
+  const copyItem = useMutation(api.trainings.copyItemIntoSession);
+  const [copying, setCopying] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const heading = `${weekdayLabel(slot.weekday)} ${slot.time}`;
@@ -95,6 +100,38 @@ function SlotSection({
       setError(errorText(cause));
     } finally {
       setPending(false);
+    }
+  }
+
+  async function onCopyTraining(sourceSessionId: Id<"trainingSessions">) {
+    if (!plan) return;
+    setCopying(sourceSessionId);
+    setCopyError(null);
+    try {
+      await copyInto({ sourceSessionId, targetSessionId: plan.id });
+      setHistoryOpen(false);
+      setHistorySessionId(null);
+    } catch (cause) {
+      setCopyError(errorText(cause));
+    } finally {
+      setCopying(null);
+    }
+  }
+
+  async function onCopyItem(itemId: Id<"trainingItems">) {
+    if (!plan) return;
+    setCopying(itemId);
+    setCopyError(null);
+    try {
+      await copyItem({ itemId, targetSessionId: plan.id });
+      setCopiedId(itemId);
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === itemId ? null : current));
+      }, 1200);
+    } catch (cause) {
+      setCopyError(errorText(cause));
+    } finally {
+      setCopying(null);
     }
   }
 
@@ -206,7 +243,15 @@ function SlotSection({
             <WorkoutPlan sessionId={historySessionId} muscles={muscles} library={library} />
           </div>
         ) : (
-          <HistoryList sessions={history} onOpen={setHistorySessionId} />
+          <HistoryList
+            sessions={history}
+            copying={copying}
+            copiedId={copiedId}
+            error={copyError}
+            onOpen={setHistorySessionId}
+            onCopyTraining={plan ? onCopyTraining : undefined}
+            onCopyItem={plan ? onCopyItem : undefined}
+          />
         )}
       </Drawer>
     </section>
@@ -215,51 +260,118 @@ function SlotSection({
 
 function HistoryList({
   sessions,
+  copying,
+  copiedId,
+  error,
   onOpen,
+  onCopyTraining,
+  onCopyItem,
 }: {
   sessions: ReturnType<typeof pastSessions>;
+  copying: string | null;
+  copiedId: string | null;
+  error: string | null;
   onOpen: (sessionId: Id<"trainingSessions">) => void;
+  onCopyTraining?: (sessionId: Id<"trainingSessions">) => void;
+  onCopyItem?: (itemId: Id<"trainingItems">) => void;
 }) {
   if (sessions.length === 0) {
     return <p className="text-sm text-muted">Brak starszych treningów.</p>;
   }
   return (
     <div className="flex flex-col gap-4 pb-2">
+      {error ? <p className="text-sm text-clay">{error}</p> : null}
       {sessions.map((session) => {
         const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", items: session.items }]).filter(
-          (group) => group.items.length > 0,
+          (group) => group.items.length > 0 || group.sets.trim() !== "",
         );
+        const empty = groups.every((group) => group.items.length === 0);
+        const busy = copying !== null;
         return (
-          <button
-            key={session.id}
-            type="button"
-            onClick={() => onOpen(session.id)}
-            className="rounded-2xl bg-gold-soft/80 p-4 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-          >
-            <span className="mb-3 block text-xs font-medium text-pine">Edytuj</span>
+          <article key={session.id} className="rounded-2xl bg-gold-soft/80 p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => onOpen(session.id)}
+                className="text-xs font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              >
+                Edytuj
+              </button>
+              {onCopyTraining ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy || empty}
+                  title="Skopiuj serie i ćwiczenia do bieżącego treningu"
+                  onClick={() => onCopyTraining(session.id)}
+                >
+                  {copying === session.id ? "Kopiowanie…" : "Kopiuj trening"}
+                </Button>
+              ) : null}
+            </div>
             {groups.length === 0 ? (
-              <span className="text-sm text-muted">Brak ćwiczeń.</span>
+              <p className="text-sm text-muted">Brak ćwiczeń.</p>
             ) : (
-              <span className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4">
                 {groups.map((group) => (
-                  <span key={group.id} className="block">
-                    {group.sets ? <span className="block text-xs font-medium uppercase tracking-[0.14em] text-gold">{group.sets} {setsWord(group.sets)}</span> : null}
-                    <span className={group.sets ? "mt-2 block" : "block"}>
+                  <div key={group.id}>
+                    {group.sets ? (
+                      <p className="text-xs font-medium uppercase tracking-[0.14em] text-gold">
+                        {group.sets} {setsWord(group.sets)}
+                      </p>
+                    ) : null}
+                    <div className={group.sets ? "mt-2" : undefined}>
                       {group.items.map((item, index) => (
-                        <span key={item.id} className="flex gap-3 border-t border-line/70 py-2 text-sm first:border-t-0 first:pt-0">
-                          <span className="w-4 shrink-0 text-muted">{index + 1}</span>
-                          <span>{item.name}</span>
-                        </span>
+                        <div key={item.id} className="flex items-center gap-2 border-t border-line/70 py-1.5 first:border-t-0 first:pt-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpen(session.id)}
+                            className="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left text-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+                          >
+                            <span className="w-4 shrink-0 text-muted">{index + 1}</span>
+                            <span className="min-w-0 truncate">{item.name}</span>
+                          </button>
+                          {onCopyItem ? (
+                            <button
+                              type="button"
+                              aria-label={`Kopiuj ${item.name}`}
+                              title="Dopisz na koniec bieżącego treningu"
+                              disabled={busy}
+                              onClick={() => onCopyItem(item.id)}
+                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
+                            >
+                              {copiedId === item.id ? <CheckIcon /> : <CopyIcon />}
+                            </button>
+                          ) : null}
+                        </div>
                       ))}
-                    </span>
-                  </span>
+                    </div>
+                  </div>
                 ))}
-              </span>
+              </div>
             )}
-          </button>
+          </article>
         );
       })}
     </div>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
+      <rect x="7" y="7" width="9" height="9" rx="1.5" />
+      <path d="M13 7V5.5A1.5 1.5 0 0 0 11.5 4h-6A1.5 1.5 0 0 0 4 5.5v6A1.5 1.5 0 0 0 5.5 13H7" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M4.5 10.5 8 14l7.5-8" />
+    </svg>
   );
 }
 

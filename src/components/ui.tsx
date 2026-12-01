@@ -90,6 +90,37 @@ export function Field({
   );
 }
 
+export function Loader({
+  label = "Ładowanie",
+  compact = false,
+  className,
+}: {
+  label?: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "flex items-center justify-center gap-3 text-sm text-muted",
+        compact ? "py-1.5" : "py-16",
+        className,
+      )}
+    >
+      <span
+        className={cn(
+          "shrink-0 animate-spin rounded-full border-2 border-pine/25 border-t-pine motion-reduce:animate-none",
+          compact ? "h-4 w-4" : "h-5 w-5",
+        )}
+        aria-hidden
+      />
+      <span>{label}</span>
+    </div>
+  );
+}
+
 export function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <section className={cn("rounded-3xl border border-line bg-card/90 p-4 shadow-[0_1px_0_rgba(28,25,21,0.03)] sm:p-5", className)}>

@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
-import { Button, Drawer, Field, Panel, SelectField, TextArea, TextField } from "@/components/ui";
+import { Button, Drawer, Field, Loader, Panel, SelectField, TextArea, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 
@@ -83,7 +83,7 @@ export function ExerciseLibrary() {
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
       {status ? <p className="mt-3 text-sm text-muted">{status}</p> : null}
         {muscles === undefined || exercises === undefined ? (
-          <div className="mt-4 h-40 animate-pulse rounded-2xl bg-paper" />
+          <Loader label="Ładowanie biblioteki" />
         ) : exercises.length === 0 ? (
           <div className="mt-4 flex flex-col items-start gap-3">
             <p className="text-sm text-muted">Biblioteka jest pusta. Wczytaj przykłady dla wszystkich partii albo dodaj własne ćwiczenie.</p>

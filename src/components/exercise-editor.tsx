@@ -4,7 +4,7 @@ import { type ReactNode, FormEvent, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
-import { Button, Drawer, Field, Panel, TextArea, TextField } from "@/components/ui";
+import { Button, Drawer, Field, Loader, Panel, TextArea, TextField } from "@/components/ui";
 import { directionCopy, errorText } from "@/lib/format";
 
 export function ExerciseEditor() {
@@ -73,7 +73,7 @@ export function ExerciseEditor() {
         <div className="mt-4">{exerciseForm()}</div>
       </Panel>
       {exercises === undefined ? (
-        <div className="h-40 animate-pulse rounded-3xl bg-card" />
+        <Loader label="Ładowanie ćwiczeń" />
       ) : exercises.length === 0 ? (
         <p className="text-sm text-muted">Nie ma jeszcze ćwiczeń. Dodaj pierwsze.</p>
       ) : (

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Header } from "@/components/header";
 import { WorkoutPlan, planSession, useTrainingBoard, weekdayLabel } from "@/components/training-session";
-import { Panel } from "@/components/ui";
+import { Loader, Panel } from "@/components/ui";
 
 export function TrainingDay({ slotId }: { slotId: string }) {
   const { board, muscles, library, ready } = useTrainingBoard();
@@ -13,7 +13,7 @@ export function TrainingDay({ slotId }: { slotId: string }) {
       <div className="min-h-screen">
         <Header />
         <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="h-80 animate-pulse rounded-3xl bg-card" />
+          <Loader label="Ładowanie treningu" />
         </main>
       </div>
     );

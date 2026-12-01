@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Board } from "@/components/board";
 import { Header } from "@/components/header";
-import { Panel } from "@/components/ui";
+import { Loader, Panel } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 import { readGroupToken, subscribeGroupToken, writeGroupToken } from "@/lib/group-session";
@@ -62,7 +62,7 @@ function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
 
             <div className="mt-14">
               {groups === undefined ? (
-                <div className="h-40 animate-pulse rounded-3xl bg-card" />
+                <Loader label="Ładowanie grup" />
               ) : groups.length === 0 ? (
                 <Panel>
                   <p className="text-sm text-muted">Administrator nie dodał jeszcze żadnej grupy.</p>

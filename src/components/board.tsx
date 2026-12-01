@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -9,7 +9,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { GroupPhotoGallery, GroupPhotoStrip } from "@/components/group-photos";
 import { Header } from "@/components/header";
-import { Button, Field, TextField } from "@/components/ui";
+import { Button, Field, Loader, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, directionCopy, errorText, formatDelta, formatValue, scoreTone, sessionLabel, sessionTick, todayInput } from "@/lib/format";
 
@@ -41,7 +41,11 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
 
   const selected = filtered.find((athlete) => athlete.id === requested) ?? filtered[0] ?? null;
   const measurementCount = selected ? timeline(data, selected.id).length : data.sessions.length;
-  const exercise = data.exercises.find((item) => item.id === exerciseId) ?? data.exercises[0] ?? null;
+  const exercise =
+    data.exercises.find((item) => item.id === exerciseId) ??
+    (selected ? data.exercises.find((item) => seriesEnds(data, selected.id, item.id).latest !== null) : null) ??
+    data.exercises[0] ??
+    null;
   const session = data.sessions.find((item) => item.id === sessionId) ?? data.sessions.at(-1) ?? null;
   const hasSamples = data.athletes.some((athlete) => athlete.sample);
 
@@ -365,30 +369,54 @@ function PersonView({
       <div className="sm:hidden">
         <PersonTable data={data} athleteId={athleteId} sessions={tableSessions} onRemove={viewer ? onRemove : undefined} />
       </div>
-      <div className="flex min-w-0 snap-x gap-3 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] sm:grid sm:snap-none sm:grid-cols-2 sm:overflow-visible sm:pb-0 xl:grid-cols-5 [&::-webkit-scrollbar]:hidden">
-        {data.exercises.map((item) => {
-          const pair = seriesEnds(data, athleteId, item.id);
+      <div className="flex min-w-0 snap-x gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] sm:grid sm:snap-none sm:grid-cols-3 sm:overflow-visible sm:pb-0 md:grid-cols-4 xl:grid-cols-6 [&::-webkit-scrollbar]:hidden">
+        {exerciseCards(data, athleteId).map(({ item, pair }) => {
+          const empty = pair.latest === null;
           const tone = pair.latest && pair.previous ? scoreTone(pair.latest.value, pair.previous.value, item.higherIsBetter) : "flat";
           const active = item.id === exercise.id;
+          const caption = exerciseCaption(pair, item.unit);
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => onExercise(item.id)}
+              title={caption}
               className={cn(
-                "w-40 shrink-0 snap-start rounded-3xl border p-4 text-left transition-colors sm:w-auto",
-                active ? "border-pine bg-moss" : "border-line bg-card hover:border-pine/30",
+                "flex w-[8.75rem] shrink-0 snap-start flex-col rounded-xl border px-2.5 py-2 text-left outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto",
+                empty
+                  ? active
+                    ? "border-pine/50 bg-[#e4dfd4] text-muted"
+                    : "border-[#ddd6c8] bg-[#e8e3d8] text-muted hover:border-[#d0c8b8]"
+                  : active
+                    ? "border-pine bg-moss"
+                    : "border-line bg-card hover:border-pine/35",
               )}
             >
-              <span className="block text-xs uppercase tracking-[0.14em] text-muted">{item.name}</span>
-              <span className="mt-3 block font-serif text-3xl tabular-nums tracking-tight">
-                {pair.latest ? formatValue(pair.latest.value, item.unit) : "—"}
-                <span className="ml-1 font-sans text-sm text-muted">{item.unit}</span>
+              <span className={cn("truncate text-[11px] font-semibold tracking-wide", empty ? "text-muted/75" : "text-muted")}>
+                {item.name}
               </span>
-              <span className={cn("mt-2 line-clamp-2 block text-xs", tone === "up" && "text-pine", tone === "down" && "text-clay", tone === "flat" && "text-muted")}>
-                {pair.latest && pair.previous
-                  ? `${formatDelta(pair.latest.value, pair.previous.value, item.unit)} ${item.unit} wobec ${sessionLabel(pair.previous.session)}`
-                  : "Brak porównania"}
+              <span className="mt-1 flex items-baseline gap-1">
+                <span className={cn("font-serif text-[1.35rem] leading-none tabular-nums tracking-tight", empty && "text-muted/55")}>
+                  {pair.latest ? formatValue(pair.latest.value, item.unit) : "—"}
+                </span>
+                {pair.latest ? <span className="text-[11px] text-muted">{item.unit}</span> : null}
+              </span>
+              <span
+                className={cn(
+                  "mt-1 truncate text-[11px] leading-4",
+                  !empty && tone === "up" && "font-medium text-pine",
+                  !empty && tone === "down" && "font-medium text-clay",
+                  (empty || tone === "flat") && "text-muted/80",
+                )}
+              >
+                {pair.latest && pair.previous ? (
+                  <>
+                    {tone === "up" ? "↑ " : tone === "down" ? "↓ " : ""}
+                    {formatDelta(pair.latest.value, pair.previous.value, item.unit)} {item.unit}
+                  </>
+                ) : (
+                  caption
+                )}
               </span>
             </button>
           );
@@ -408,6 +436,51 @@ function PersonView({
       <div className="hidden sm:block print:block">
         <PersonTable data={data} athleteId={athleteId} sessions={tableSessions} onRemove={viewer ? onRemove : undefined} />
       </div>
+    </div>
+  );
+}
+
+function scrollMask(edges: { left: boolean; right: boolean }) {
+  if (edges.left && edges.right) {
+    return "linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.75rem), transparent)";
+  }
+  if (edges.right) return "linear-gradient(to right, #000 calc(100% - 1.75rem), transparent)";
+  if (edges.left) return "linear-gradient(to right, transparent, #000 1.25rem)";
+  return undefined;
+}
+
+function FadingScroll({ count, children }: { count: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const update = () => {
+      const max = node.scrollWidth - node.clientWidth;
+      const left = node.scrollLeft > 1;
+      const right = max - node.scrollLeft > 1;
+      setEdges((current) => (current.left === left && current.right === right ? current : { left, right }));
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    for (const child of node.children) observer.observe(child);
+    return () => {
+      node.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [count]);
+
+  const mask = scrollMask(edges);
+  return (
+    <div
+      ref={ref}
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+      className="flex min-w-0 flex-1 gap-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {children}
     </div>
   );
 }
@@ -439,31 +512,32 @@ function GroupView({
 
   return (
     <div className="mt-8 flex flex-col gap-4">
-      {data.sessions.length > 0 ? (
-        <div className="flex w-full min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {[...data.sessions].reverse().map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSession(item.id)}
-              className={cn(
-                "h-10 shrink-0 rounded-full px-4 text-sm",
-                item.id === session?.id ? "bg-ink text-paper" : "bg-card text-muted",
-              )}
-            >
-              {sessionLabel(item)}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        {session?.note ? <p className="text-sm text-muted">{session.note}</p> : <span className="hidden sm:block" />}
-        <label className="flex flex-col gap-2 text-sm text-muted sm:flex-row sm:items-center">
-          Sortuj według
+      <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        {data.sessions.length > 0 ? (
+          <FadingScroll count={data.sessions.length}>
+            {[...data.sessions].reverse().map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSession(item.id)}
+                className={cn(
+                  "h-10 shrink-0 rounded-full px-4 text-sm",
+                  item.id === session?.id ? "bg-ink text-paper" : "bg-card text-muted",
+                )}
+              >
+                {sessionLabel(item)}
+              </button>
+            ))}
+          </FadingScroll>
+        ) : (
+          <span className="min-w-0 flex-1" />
+        )}
+        <label className="flex shrink-0 items-center gap-2 text-sm text-muted">
+          <span className="whitespace-nowrap">Sortuj według</span>
           <select
             value={sortExercise}
             onChange={(event) => setSortExercise(event.target.value)}
-            className="h-11 w-full rounded-full border border-line bg-card px-3 text-base text-ink sm:h-10 sm:w-auto sm:text-sm"
+            className="h-10 max-w-36 rounded-full border border-line bg-card px-3 text-sm text-ink sm:max-w-none"
           >
             <option value="name">Nazwiska</option>
             {data.exercises.map((item) => (
@@ -474,6 +548,7 @@ function GroupView({
           </select>
         </label>
       </div>
+      {session?.note ? <p className="text-sm text-muted">{session.note}</p> : null}
       <div className="min-w-0">
         <h2 className="mb-3 font-serif text-2xl tracking-tight sm:sr-only">Wszyscy razem</h2>
         <div className="overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card print:block">
@@ -673,11 +748,10 @@ function EmptyBoard() {
 function BoardSkeleton() {
   return (
     <div className="min-h-screen">
-      <div className="h-16 border-b border-line" />
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 lg:grid-cols-[280px_1fr]">
-        <div className="h-80 animate-pulse rounded-3xl bg-card" />
-        <div className="h-96 animate-pulse rounded-3xl bg-card" />
-      </div>
+      <Header />
+      <main className="mx-auto w-full max-w-7xl px-4">
+        <Loader label="Ładowanie wyników" />
+      </main>
     </div>
   );
 }
@@ -701,6 +775,18 @@ function lookup(data: GroupBoard, athleteId: string, exerciseId: string, session
     (item) => item.athleteId === athleteId && item.exerciseId === exerciseId && item.sessionId === sessionId,
   );
   return result ? result.value : null;
+}
+
+function exerciseCards(data: GroupBoard, athleteId: string) {
+  return data.exercises
+    .map((item) => ({ item, pair: seriesEnds(data, athleteId, item.id) }))
+    .sort((left, right) => Number(right.pair.latest !== null) - Number(left.pair.latest !== null));
+}
+
+function exerciseCaption(pair: ReturnType<typeof seriesEnds>, unit: string) {
+  if (!pair.latest) return "Brak danych";
+  if (!pair.previous) return "Pierwszy pomiar";
+  return `${formatDelta(pair.latest.value, pair.previous.value, unit)} ${unit} · ${sessionTick(pair.previous.session)}`;
 }
 
 function seriesEnds(data: GroupBoard, athleteId: string, exerciseId: string) {

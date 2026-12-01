@@ -7,7 +7,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { ExerciseEditor } from "@/components/exercise-editor";
 import { Header } from "@/components/header";
-import { Button, Drawer, Field, Panel, SelectField, TextField } from "@/components/ui";
+import { Button, Drawer, Field, Loader, Panel, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   dateInputToUtc,
@@ -61,7 +61,7 @@ export function AdminStudio() {
         </div>
         {hasSamples ? <SampleBanner /> : null}
         {overview === undefined ? (
-          <div className="h-80 animate-pulse rounded-3xl bg-card" />
+          <Loader label="Ładowanie panelu" />
         ) : (
           <div key={tab} className={fadeTabs ? "tab-fade" : undefined}>
             {tab === "wyniki" ? (
@@ -447,7 +447,7 @@ function RosterEditor() {
       </Panel>
       <Panel>
         {athletes === undefined ? (
-          <div className="h-40 animate-pulse rounded-2xl bg-paper" />
+          <Loader label="Ładowanie osób" />
         ) : athletes.length === 0 ? (
           <p className="text-sm text-muted">Lista jest pusta. Dodaj pierwszą osobę albo wczytaj przykład w zakładce Konto.</p>
         ) : (
@@ -578,7 +578,7 @@ function GroupsEditor() {
           Każda grupa ma własne hasło. Po jego wpisaniu widać tylko osoby z tej grupy. Starego hasła nie da się odczytać.
         </p>
         {groups === undefined ? (
-          <div className="mt-4 h-40 animate-pulse rounded-2xl bg-paper" />
+          <Loader label="Ładowanie grup" />
         ) : groups.length === 0 ? (
           <p className="mt-4 text-sm text-muted">Nie ma jeszcze żadnej grupy.</p>
         ) : (

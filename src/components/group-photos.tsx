@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
+import { Loader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText, formatDate } from "@/lib/format";
 import { photoTakenAt } from "@/lib/photo-date";
@@ -23,7 +24,7 @@ export function GroupPhotoStrip({
   const latest = useQuery(api.images.latest, { token });
   const viewer = useQuery(api.currentUser.viewer);
   const [open, setOpen] = useState<string | null>(null);
-  if (latest === undefined) return <div className="mt-5 h-24 w-28 animate-pulse rounded-lg bg-card" />;
+  if (latest === undefined) return <Loader compact label="Ładowanie zdjęć" className="mt-5" />;
   if (!latest.ok) return null;
   if (latest.photos.length === 0 && !viewer) return null;
   const opened = latest.photos.find((photo) => photo.url === open) ?? null;
@@ -58,7 +59,7 @@ export function GroupPhotoGallery({ token, groupName }: { token: string; groupNa
   const [dragId, setDragId] = useState<Id<"groupImages"> | null>(null);
   const [overId, setOverId] = useState<Id<"groupImages"> | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
-  if (list === undefined) return <div className="mt-8 h-28 w-28 animate-pulse rounded-lg bg-card" />;
+  if (list === undefined) return <Loader label="Ładowanie zdjęć" className="mt-8" />;
   if (!list.ok) return null;
   const photos = list.photos;
   const opened = photos.find((photo) => photo.url === open) ?? null;
@@ -134,7 +135,7 @@ export function GroupPhotoGallery({ token, groupName }: { token: string; groupNa
 
 function StorageMeter() {
   const usage = useQuery(api.images.usage, {});
-  if (usage === undefined) return <div className="mb-4 h-10 max-w-xs animate-pulse rounded-lg bg-card" />;
+  if (usage === undefined) return <Loader compact label="Ładowanie miejsca" className="mb-4" />;
   const used = Math.max(0, usage.usedBytes);
   const limit = usage.limitBytes;
   const left = Math.max(0, limit - used);

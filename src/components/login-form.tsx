@@ -7,7 +7,7 @@ import { useSignInWithUsernamePassword, useSignUpWithUsernamePassword } from "@c
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
-import { Button, Field, TextField } from "@/components/ui";
+import { Button, Field, Loader, TextField } from "@/components/ui";
 
 export function LoginForm() {
   const router = useRouter();
@@ -61,6 +61,10 @@ export function LoginForm() {
                 : "Zaloguj się, aby wpisać wyniki kolejnego testu."}
             </p>
           </div>
+          {registrationOpen === undefined ? (
+            <Loader label="Ładowanie" />
+          ) : (
+          <>
           <Field label="Login" hint="Może wyglądać jak e-mail. Minimum jeden znak, bez spacji na brzegach.">
             <TextField
               id="username"
@@ -72,7 +76,7 @@ export function LoginForm() {
               value={username}
               onChange={(event) => setUsername(event.target.value)}
               required
-              disabled={pending || registrationOpen === undefined}
+              disabled={pending}
             />
           </Field>
           <Field label="Hasło" hint="Minimum 4 znaki.">
@@ -85,7 +89,7 @@ export function LoginForm() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               required
-              disabled={pending || registrationOpen === undefined}
+              disabled={pending}
             />
           </Field>
           {error ? (
@@ -93,9 +97,11 @@ export function LoginForm() {
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={pending || registrationOpen === undefined}>
+          <Button type="submit" disabled={pending}>
             {pending ? "Chwileczkę…" : creating ? "Utwórz konto administratora" : "Zaloguj się"}
           </Button>
+          </>
+          )}
           <Link href="/" className="text-sm text-muted hover:text-ink">
             Wróć do wyników
           </Link>
