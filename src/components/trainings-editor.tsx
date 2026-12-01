@@ -177,7 +177,7 @@ function SlotSection({
             <h2 className="min-w-0 font-serif text-2xl tracking-tight sm:text-3xl">{heading}</h2>
             <div className="flex shrink-0 items-center gap-1">
               <Button type="button" size="sm" onClick={onCreateSession} disabled={adding}>
-                {adding ? "Zapisywanie…" : "Dodaj trening"}
+                {adding ? "Zapisywanie…" : "Nowy trening"}
               </Button>
               <SlotMenu
                 pending={pending}
@@ -221,7 +221,7 @@ function SlotSection({
           />
         </div>
       ) : (
-        <p className="mt-4 px-4 text-sm text-muted sm:px-0">Brak ćwiczeń. Dodaj trening, żeby ułożyć plan na ten dzień.</p>
+        <p className="mt-4 px-4 text-sm text-muted sm:px-0">Brak ćwiczeń. Wybierz Nowy trening, żeby ułożyć plan na ten dzień.</p>
       )}
       <Drawer
         open={historyOpen}

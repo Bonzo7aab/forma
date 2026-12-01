@@ -1,6 +1,10 @@
 "use client";
 
 import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
@@ -544,128 +548,113 @@ function AddExercise({
   );
 }
 
+function sameExerciseSet(left: Item[], right: Item[]) {
+  if (left.length !== right.length) return false;
+  const ids = new Set(left.map((item) => item.id));
+  return right.every((item) => ids.has(item.id));
+}
+
+function sameExerciseOrder(left: Item[], right: Item[]) {
+  return left.every((item, index) => item.id === right[index]?.id);
+}
+
+function GripIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
+      <circle cx="7" cy="6" r="1.2" />
+      <circle cx="13" cy="6" r="1.2" />
+      <circle cx="7" cy="10" r="1.2" />
+      <circle cx="13" cy="10" r="1.2" />
+      <circle cx="7" cy="14" r="1.2" />
+      <circle cx="13" cy="14" r="1.2" />
+    </svg>
+  );
+}
+
+function ExerciseLabel({ item }: { item: Item }) {
+  return (
+    <div className="min-w-0 flex-1 touch-manipulation">
+      <p className="truncate font-medium tracking-tight">{item.name}</p>
+      {item.reps ? <p className="mt-0.5 text-sm text-muted">{item.reps}</p> : null}
+    </div>
+  );
+}
+
 function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) {
   const reorderItem = useMutation(api.trainings.reorderItem);
-  const listRef = useRef<HTMLOListElement>(null);
-  const dragId = useRef<string | null>(null);
-  const pointerId = useRef<number | null>(null);
-  const draftRef = useRef<Item[] | null>(null);
-  const [draft, setDraft] = useState<Item[] | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<Item[] | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const shown = draft ?? items;
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const order = pendingOrder && sameExerciseSet(pendingOrder, items) && !sameExerciseOrder(pendingOrder, items) ? pendingOrder : items;
+  const active = order.find((item) => item.id === activeId) ?? null;
 
-  function place(clientY: number) {
-    const list = listRef.current;
-    const id = dragId.current;
-    if (!list || !id) return;
-    const rows = [...list.querySelectorAll<HTMLElement>("[data-exercise]")];
-    let beforeId: string | null = null;
-    for (const row of rows) {
-      if (row.dataset.exercise === id) continue;
-      const box = row.getBoundingClientRect();
-      if (clientY < box.top + box.height / 2) {
-        beforeId = row.dataset.exercise ?? null;
-        break;
-      }
-    }
-    const source = draftRef.current ?? items;
-    const moved = source.find((item) => item.id === id);
-    if (!moved) return;
-    const next = source.filter((item) => item.id !== id);
-    const insertAt = beforeId === null ? next.length : next.findIndex((item) => item.id === beforeId);
-    if (insertAt < 0) return;
-    const currentAt = source.findIndex((item) => item.id === id);
-    if (currentAt === insertAt) return;
-    next.splice(insertAt, 0, moved);
-    draftRef.current = next;
-    setDraft(next);
+  function onDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
   }
 
-  function startDrag(id: string, event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragId.current = id;
-    pointerId.current = event.pointerId;
-    draftRef.current = items;
-    setDraft(items);
-  }
-
-  function moveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.pointerId !== pointerId.current) return;
-    place(event.clientY);
-  }
-
-  async function endDrag(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.pointerId !== pointerId.current) return;
-    place(event.clientY);
-    const id = dragId.current;
-    const final = draftRef.current;
-    dragId.current = null;
-    pointerId.current = null;
-    draftRef.current = null;
-    setDraft(null);
-    if (!id || !final) return;
-    const toIndex = final.findIndex((item) => item.id === id);
-    const fromIndex = items.findIndex((item) => item.id === id);
-    if (toIndex < 0 || toIndex === fromIndex) return;
+  async function onDragEnd(event: DragEndEvent) {
+    const { active: dragged, over } = event;
+    setActiveId(null);
+    if (!over || dragged.id === over.id) return;
+    const from = order.findIndex((item) => item.id === dragged.id);
+    const to = order.findIndex((item) => item.id === over.id);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = arrayMove(order, from, to);
+    setPendingOrder(next);
     try {
-      await reorderItem({ itemId: id as Id<"trainingItems">, toIndex });
+      await reorderItem({ itemId: dragged.id as Id<"trainingItems">, toIndex: to });
     } catch (cause) {
+      setPendingOrder(null);
       setError(errorText(cause));
     }
   }
 
   return (
-    <>
-      <ol ref={listRef} className="mt-2 divide-y divide-line/80">
-        {shown.map((item, itemIndex) => (
-          <WorkoutItem
-            key={item.id}
-            item={item}
-            index={itemIndex}
-            total={shown.length}
-            muscles={muscles}
-            dragging={dragId.current === item.id}
-            onDragStart={startDrag}
-            onDragMove={moveDrag}
-            onDragEnd={(event) => void endDrag(event)}
-          />
-        ))}
-      </ol>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[restrictToVerticalAxis]}
+      onDragStart={onDragStart}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={(event) => void onDragEnd(event)}
+    >
+      <SortableContext items={order.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+        <ol className="mt-2">
+          {order.map((item, itemIndex) => (
+            <WorkoutItem key={item.id} item={item} index={itemIndex} muscles={muscles} />
+          ))}
+        </ol>
+      </SortableContext>
+      <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
+        {active ? (
+          <div className="flex items-center gap-1 rounded-xl bg-card px-1 py-2 shadow-[0_8px_24px_rgba(28,25,21,0.16)]">
+            <GripIcon />
+            <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{order.findIndex((item) => item.id === active.id) + 1}</span>
+            <ExerciseLabel item={active} />
+          </div>
+        ) : null}
+      </DragOverlay>
       {error ? <p className="mt-2 text-sm text-clay">{error}</p> : null}
-    </>
+    </DndContext>
   );
 }
 
-function WorkoutItem({
-  item,
-  index,
-  total,
-  muscles,
-  dragging,
-  onDragStart,
-  onDragMove,
-  onDragEnd,
-}: {
-  item: Item;
-  index: number;
-  total: number;
-  muscles: Muscle[];
-  dragging: boolean;
-  onDragStart: (id: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onDragMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-  onDragEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
-}) {
+function WorkoutItem({ item, index, muscles }: { item: Item; index: number; muscles: Muscle[] }) {
   const updateItem = useMutation(api.trainings.updateItem);
   const removeItem = useMutation(api.trainings.removeItem);
-  const moveItem = useMutation(api.trainings.moveItem);
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
   const [editing, setEditing] = useState(false);
   const [showPart, setShowPart] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const lastTap = useRef(0);
+  const armed = useRef(false);
+  const deleteRef = useRef<HTMLDivElement>(null);
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -690,10 +679,33 @@ function WorkoutItem({
     }
   }
 
+  function disarm() {
+    armed.current = false;
+    setConfirm(false);
+  }
+
+  useEffect(() => {
+    if (!confirm) return;
+    function onPointer(event: PointerEvent) {
+      if (deleteRef.current?.contains(event.target as Node)) return;
+      disarm();
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") disarm();
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [confirm]);
+
   function onExerciseTap(event: ReactPointerEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("button")) return;
     const now = performance.now();
     if (now - lastTap.current < 300) {
+      disarm();
       setShowPart(false);
       setEditing(true);
       lastTap.current = 0;
@@ -702,8 +714,31 @@ function WorkoutItem({
     lastTap.current = now;
   }
 
+  async function onDeleteClick() {
+    if (pending) return;
+    if (!armed.current) {
+      armed.current = true;
+      setConfirm(true);
+      return;
+    }
+    armed.current = false;
+    setConfirm(false);
+    setPending(true);
+    setError(null);
+    try {
+      await removeItem({ itemId: item.id });
+    } catch (cause) {
+      setError(errorText(cause));
+      setPending(false);
+    }
+  }
+
   return (
-    <li data-exercise={item.id} className={cn("py-2.5", dragging && "opacity-60")}>
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("py-2.5", isDragging && "relative z-10 opacity-40")}
+    >
       {editing ? (
         <FormSheet
           open
@@ -762,6 +797,7 @@ function WorkoutItem({
           className="flex items-center gap-1"
           onDoubleClick={(event) => {
             if ((event.target as HTMLElement).closest("button")) return;
+            disarm();
             setShowPart(false);
             setEditing(true);
           }}
@@ -769,85 +805,33 @@ function WorkoutItem({
         >
           <button
             type="button"
+            ref={setActivatorNodeRef}
             aria-label="Przeciągnij"
-            onPointerDown={(event) => onDragStart(item.id, event)}
-            onPointerMove={onDragMove}
-            onPointerUp={onDragEnd}
-            onPointerCancel={onDragEnd}
             className="grid h-8 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-full text-muted outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
           >
-            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
-              <circle cx="7" cy="6" r="1.2" />
-              <circle cx="13" cy="6" r="1.2" />
-              <circle cx="7" cy="10" r="1.2" />
-              <circle cx="13" cy="10" r="1.2" />
-              <circle cx="7" cy="14" r="1.2" />
-              <circle cx="13" cy="14" r="1.2" />
-            </svg>
+            <GripIcon />
           </button>
           <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{index + 1}</span>
-          <div className="min-w-0 flex-1 touch-manipulation">
-            <p className="font-medium tracking-tight">{item.name}</p>
-            {item.reps ? <p className="mt-0.5 text-sm text-muted">{item.reps}</p> : null}
-          </div>
-          <div className="flex shrink-0 items-center">
+          <ExerciseLabel item={item} />
+          <div ref={deleteRef} className="flex shrink-0 items-center gap-1.5">
+            {confirm ? <span className="text-sm text-clay">Usunąć?</span> : null}
             <button
               type="button"
-              aria-label="Wyżej"
-              disabled={index === 0}
-              onClick={() => moveItem({ itemId: item.id, direction: "up" })}
-              className="grid h-8 w-8 place-items-center rounded-full text-muted outline-none hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:pointer-events-none disabled:opacity-30"
+              aria-label={confirm ? "Potwierdź usunięcie" : "Usuń"}
+              disabled={pending}
+              onClick={() => void onDeleteClick()}
+              className={cn(
+                "grid h-8 w-8 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50",
+                confirm ? "text-clay hover:bg-clay-soft" : "text-muted hover:bg-card hover:text-clay",
+              )}
             >
               <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-                <path d="M6 12l4-4 4 4" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              aria-label="Niżej"
-              disabled={index === total - 1}
-              onClick={() => moveItem({ itemId: item.id, direction: "down" })}
-              className="grid h-8 w-8 place-items-center rounded-full text-muted outline-none hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:pointer-events-none disabled:opacity-30"
-            >
-              <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-                <path d="M6 8l4 4 4-4" />
+                <path d="M5 5l10 10M15 5 5 15" />
               </svg>
             </button>
           </div>
-          <QuietMenu label="Opcje ćwiczenia" onClose={() => setConfirm(false)}>
-            {confirm ? (
-              <div className="px-2 py-1.5">
-                <p className="text-sm text-clay">Usunąć to ćwiczenie?</p>
-                <div className="mt-2 flex gap-1">
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={async () => {
-                      setError(null);
-                      try {
-                        await removeItem({ itemId: item.id });
-                      } catch (cause) {
-                        setError(errorText(cause));
-                        setConfirm(false);
-                      }
-                    }}
-                  >
-                    Potwierdź
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setConfirm(false)}>
-                    Anuluj
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <MenuButton onClick={() => setEditing(true)}>Edytuj</MenuButton>
-                <MenuButton tone="danger" keep onClick={() => setConfirm(true)}>
-                  Usuń
-                </MenuButton>
-              </>
-            )}
-          </QuietMenu>
         </div>
       )}
       {error ? <p className="mt-2 text-sm text-clay">{error}</p> : null}
