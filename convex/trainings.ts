@@ -631,3 +631,34 @@ export const moveItem = mutation({
     return null;
   },
 });
+
+export const reorderItem = mutation({
+  args: {
+    itemId: v.id("trainingItems"),
+    toIndex: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const item = await ctx.db.get("trainingItems", args.itemId);
+    if (item === null) {
+      throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+    }
+    if (item.blockId === undefined) {
+      throw new ConvexError("To ćwiczenie nie jest w pakiecie.");
+    }
+    const items = await itemsForBlock(ctx, item.blockId);
+    const index = items.findIndex((row) => row._id === item._id);
+    if (index < 0) return null;
+    const next = items.slice();
+    const [moved] = next.splice(index, 1);
+    const target = Math.max(0, Math.min(Math.trunc(args.toIndex), next.length));
+    next.splice(target, 0, moved);
+    for (let position = 0; position < next.length; position += 1) {
+      if (next[position].sortOrder !== position) {
+        await ctx.db.patch("trainingItems", next[position]._id, { sortOrder: position });
+      }
+    }
+    return null;
+  },
+});

@@ -1,11 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
-import { Button, Field, Panel, SelectField, TextArea, TextField } from "@/components/ui";
+import { Button, Drawer, Field, Panel, SelectField, TextArea, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 
@@ -24,14 +24,28 @@ function muscleLabel(muscles: Muscle[], id: Muscle["id"]) {
   return muscles.find((muscle) => muscle.id === id)?.label ?? id;
 }
 
+function equipmentFromInput(value: string): Example["equipment"] {
+  if (value === "kettlebell" || value === "cialo") return value;
+  throw new Error("Wybierz sprzęt.");
+}
+
 export function ExerciseLibrary() {
   const muscles = useQuery(api.exampleExercises.muscles);
   const exercises = useQuery(api.exampleExercises.list);
   const loadExamples = useMutation(api.exampleExercises.loadExamples);
+  const ensureCatalog = useMutation(api.exampleExercises.ensureCatalog);
   const [muscleFilter, setMuscleFilter] = useState<string>("all");
+  const [gearFilter, setGearFilter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [loadingExamples, setLoadingExamples] = useState(false);
+  const ensured = useRef(false);
+
+  useEffect(() => {
+    if (exercises === undefined || ensured.current) return;
+    ensured.current = true;
+    void ensureCatalog({}).catch((cause) => setError(errorText(cause)));
+  }, [exercises, ensureCatalog]);
 
   async function onLoad() {
     setLoadingExamples(true);
@@ -47,8 +61,13 @@ export function ExerciseLibrary() {
     }
   }
 
+  const kettlebellCount = exercises?.filter((exercise) => exercise.equipment === "kettlebell").length ?? 0;
   const visible =
-    exercises?.filter((exercise) => muscleFilter === "all" || exercise.muscle === muscleFilter) ?? [];
+    exercises?.filter((exercise) => {
+      if (muscleFilter !== "all" && exercise.muscle !== muscleFilter) return false;
+      if (gearFilter && exercise.equipment !== "kettlebell") return false;
+      return true;
+    }) ?? [];
 
   return (
     <Panel>
@@ -78,6 +97,9 @@ export function ExerciseLibrary() {
               <FilterChip active={muscleFilter === "all"} onClick={() => setMuscleFilter("all")}>
                 Wszystkie
               </FilterChip>
+              <FilterChip active={gearFilter} tone="gold" onClick={() => setGearFilter((on) => !on)}>
+                {`Kettlebell ${kettlebellCount}`}
+              </FilterChip>
               {muscles.map((muscle) => (
                 <FilterChip
                   key={muscle.id}
@@ -89,7 +111,9 @@ export function ExerciseLibrary() {
               ))}
             </div>
             {visible.length === 0 ? (
-              <p className="mt-4 text-sm text-muted">Brak ćwiczeń dla tej partii.</p>
+              <p className="mt-4 text-sm text-muted">
+                {gearFilter ? "Brak ćwiczeń kettlebell dla tego wyboru." : "Brak ćwiczeń dla tej partii."}
+              </p>
             ) : (
               <ul className="mt-4 flex flex-col gap-3">
                 {visible.map((exercise) => (
@@ -129,6 +153,7 @@ function NewExerciseButton({ muscles, onCreated }: { muscles: Muscle[]; onCreate
         name: String(data.get("name") ?? ""),
         muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")),
         description: String(data.get("description") ?? ""),
+        equipment: equipmentFromInput(String(data.get("equipment") ?? "")),
       });
       form.reset();
       setOpen(false);
@@ -140,43 +165,62 @@ function NewExerciseButton({ muscles, onCreated }: { muscles: Muscle[]; onCreate
     }
   }
 
+  function exerciseForm() {
+    return (
+    <>
+      <p className="text-sm leading-6 text-muted">Przykład do planu treningu. To nie jest pomiar z testów kwartalnych.</p>
+      <form onSubmit={onCreate} className="mt-4 flex flex-col gap-4">
+        <Field label="Nazwa">
+          <TextField name="name" required minLength={2} maxLength={80} placeholder="Pompki klasyczne" />
+        </Field>
+        <Field label="Partia">
+          <SelectField name="muscle" key={muscles[0]?.id ?? "pending"} required disabled={muscles.length === 0} defaultValue={muscles[0]?.id ?? ""}>
+            {muscles.map((muscle) => (
+              <option key={muscle.id} value={muscle.id}>
+                {muscle.label}
+              </option>
+            ))}
+          </SelectField>
+        </Field>
+        <Field label="Sprzęt">
+          <SelectField name="equipment" required defaultValue="cialo">
+            <option value="cialo">Masa ciała</option>
+            <option value="kettlebell">Kettlebell</option>
+          </SelectField>
+        </Field>
+        <Field label="Opis" hint="Jak wykonać ćwiczenie. Opcjonalnie.">
+          <TextArea name="description" maxLength={280} placeholder="Dłonie pod barkami, ciało w jednej linii." />
+        </Field>
+        {error ? <p className="text-sm text-clay">{error}</p> : null}
+        <div className="flex gap-2">
+          <Button type="submit" disabled={pending || muscles.length === 0}>
+            {pending ? "Zapisywanie…" : "Dodaj ćwiczenie"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Anuluj
+          </Button>
+        </div>
+      </form>
+    </>
+    );
+  }
+
   return (
     <div className="relative shrink-0">
       <Button type="button" onClick={() => setOpen((current) => !current)} aria-expanded={open}>
         Nowe ćwiczenie
       </Button>
+      <div className="sm:hidden">
+        <Drawer open={open} title="Nowe ćwiczenie" onClose={() => setOpen(false)}>
+          {exerciseForm()}
+        </Drawer>
+      </div>
       {open ? (
         <>
-          <button type="button" className="fixed inset-0 z-30 cursor-default" aria-label="Zamknij" onClick={() => setOpen(false)} />
-          <div className="absolute top-full right-0 z-40 mt-2 w-80 max-w-[calc(100vw-2.5rem)] rounded-3xl border border-line bg-card p-4 shadow-[0_16px_40px_rgba(28,25,21,0.12)]">
+          <button type="button" className="fixed inset-0 z-30 hidden cursor-default sm:block" aria-label="Zamknij" onClick={() => setOpen(false)} />
+          <div className="absolute top-full right-0 z-40 mt-2 hidden w-80 max-w-[calc(100vw-2.5rem)] rounded-3xl border border-line bg-card p-4 shadow-[0_16px_40px_rgba(28,25,21,0.12)] sm:block">
             <h3 className="font-serif text-2xl">Nowe ćwiczenie</h3>
-            <p className="mt-2 text-sm leading-6 text-muted">Przykład do planu treningu. To nie jest pomiar z testów kwartalnych.</p>
-            <form onSubmit={onCreate} className="mt-4 flex flex-col gap-4">
-              <Field label="Nazwa">
-                <TextField name="name" required minLength={2} maxLength={80} placeholder="Pompki klasyczne" autoFocus />
-              </Field>
-              <Field label="Partia">
-                <SelectField name="muscle" key={muscles[0]?.id ?? "pending"} required disabled={muscles.length === 0} defaultValue={muscles[0]?.id ?? ""}>
-                  {muscles.map((muscle) => (
-                    <option key={muscle.id} value={muscle.id}>
-                      {muscle.label}
-                    </option>
-                  ))}
-                </SelectField>
-              </Field>
-              <Field label="Opis" hint="Jak wykonać ćwiczenie. Opcjonalnie.">
-                <TextArea name="description" maxLength={280} placeholder="Dłonie pod barkami, ciało w jednej linii." />
-              </Field>
-              {error ? <p className="text-sm text-clay">{error}</p> : null}
-              <div className="flex gap-2">
-                <Button type="submit" disabled={pending || muscles.length === 0}>
-                  {pending ? "Zapisywanie…" : "Dodaj ćwiczenie"}
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-                  Anuluj
-                </Button>
-              </div>
-            </form>
+            <div className="mt-2">{exerciseForm()}</div>
           </div>
         </>
       ) : null}
@@ -188,18 +232,25 @@ function FilterChip({
   active,
   onClick,
   children,
+  tone = "default",
 }: {
   active: boolean;
   onClick: () => void;
   children: string;
+  tone?: "default" | "gold";
 }) {
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         "h-9 shrink-0 rounded-full px-3 text-sm transition-colors",
-        active ? "bg-pine text-paper" : "border border-line text-muted hover:text-ink",
+        active
+          ? "bg-pine text-paper"
+          : tone === "gold"
+            ? "border border-gold bg-gold-soft text-gold"
+            : "border border-line text-muted hover:text-ink",
       )}
     >
       {children}
@@ -226,6 +277,7 @@ function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[
         name: String(data.get("name") ?? ""),
         muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")),
         description: String(data.get("description") ?? ""),
+        equipment: equipmentFromInput(String(data.get("equipment") ?? "")),
       });
       setEditing(false);
     } catch (cause) {
@@ -247,6 +299,10 @@ function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[
               </option>
             ))}
           </SelectField>
+          <SelectField name="equipment" required defaultValue={exercise.equipment} aria-label="Sprzęt">
+            <option value="cialo">Masa ciała</option>
+            <option value="kettlebell">Kettlebell</option>
+          </SelectField>
           <TextArea name="description" maxLength={280} defaultValue={exercise.description} aria-label="Opis" />
           {error ? <p className="text-sm text-clay">{error}</p> : null}
           <div className="flex gap-2">
@@ -260,9 +316,14 @@ function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[
         </form>
       ) : (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
+          <div className="min-w-0">
             <p className="font-medium">{exercise.name}</p>
-            <p className="text-sm text-muted">{muscleLabel(muscles, exercise.muscle)}</p>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+              <span>{muscleLabel(muscles, exercise.muscle)}</span>
+              {exercise.equipment === "kettlebell" ? (
+                <span className="rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium text-gold">Kettlebell</span>
+              ) : null}
+            </p>
             {exercise.description ? <p className="mt-1 text-sm leading-6 text-muted">{exercise.description}</p> : null}
           </div>
           <div className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-paper px-1.5 py-1 ring-1 ring-line">

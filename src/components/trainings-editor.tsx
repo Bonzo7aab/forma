@@ -2,17 +2,21 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation } from "convex/react";
+import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import {
   WorkoutPlan,
+  exerciseTotal,
+  pastSessions,
   planSession,
+  setsWord,
   useAddTraining,
   useTrainingBoard,
   weekdayFromInput,
   weekdayLabel,
   weekdays,
 } from "@/components/training-session";
-import { Button, Field, Panel, SelectField, TextField } from "@/components/ui";
+import { Button, Drawer, Field, FormSheet, Panel, SelectField, TextField } from "@/components/ui";
 import { errorText } from "@/lib/format";
 
 export function TrainingsEditor() {
@@ -29,6 +33,20 @@ export function TrainingsEditor() {
     );
   }
 
+  return (
+    <TrainingDays board={board} muscles={muscles} library={library} />
+  );
+}
+
+function TrainingDays({
+  board,
+  muscles,
+  library,
+}: {
+  board: NonNullable<ReturnType<typeof useTrainingBoard>["board"]>;
+  muscles: ReturnType<typeof useTrainingBoard>["muscles"];
+  library: ReturnType<typeof useTrainingBoard>["library"];
+}) {
   return (
     <div className="-mx-4 flex flex-col gap-8 sm:mx-0 sm:gap-4">
       {board.map((slot) => (
@@ -49,14 +67,16 @@ function SlotSection({
 }) {
   const updateSlot = useMutation(api.trainings.updateSlot);
   const removeSlot = useMutation(api.trainings.removeSlot);
-  const createBlock = useMutation(api.trainings.createBlock);
   const { add, pending: adding, error: addError } = useAddTraining(slot);
   const [editing, setEditing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historySessionId, setHistorySessionId] = useState<Id<"trainingSessions"> | null>(null);
+  const [composer, setComposer] = useState<{ sessionId: Id<"trainingSessions">; token: number } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
   const heading = `${weekdayLabel(slot.weekday)} ${slot.time}`;
   const plan = planSession(slot);
+  const history = pastSessions(slot);
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,23 +99,18 @@ function SlotSection({
   }
 
   async function onCreateSession() {
-    setComposing(true);
-    if (!plan) {
-      await add();
+    if (plan && exerciseTotal(plan) === 0) {
+      setComposer({ sessionId: plan.id, token: Date.now() });
       return;
     }
-    const hasEmpty = plan.blocks.some((block) => block.items.length === 0);
-    if (hasEmpty) return;
-    try {
-      await createBlock({ sessionId: plan.id });
-    } catch (cause) {
-      setError(errorText(cause));
-    }
+    const sessionId = await add();
+    if (sessionId) setComposer({ sessionId, token: Date.now() });
   }
 
   return (
-    <section className="sm:rounded-3xl sm:border sm:border-line sm:bg-card/90 sm:p-5 sm:shadow-[0_1px_0_rgba(28,25,21,0.03)]">
+    <section data-training-day={slot.id} className="sm:rounded-3xl sm:border sm:border-line sm:bg-card/90 sm:p-5 sm:shadow-[0_1px_0_rgba(28,25,21,0.03)]">
       {editing ? (
+        <FormSheet open title="Edytuj godzinę" onClose={() => setEditing(false)}>
         <form onSubmit={onSave} className="grid gap-3 px-4 sm:grid-cols-2 sm:px-0">
           <Field label="Dzień">
             <SelectField name="weekday" required defaultValue={String(slot.weekday)} className="h-12 text-base">
@@ -118,12 +133,13 @@ function SlotSection({
             </Button>
           </div>
         </form>
+        </FormSheet>
       ) : (
         <div className="px-4 sm:px-0">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-3">
             <h2 className="min-w-0 font-serif text-2xl tracking-tight sm:text-3xl">{heading}</h2>
-            <div className="flex items-center gap-1">
-              <Button type="button" size="sm" className="flex-1 sm:flex-none" onClick={onCreateSession} disabled={adding}>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button type="button" size="sm" onClick={onCreateSession} disabled={adding}>
                 {adding ? "Zapisywanie…" : "Dodaj trening"}
               </Button>
               <SlotMenu
@@ -144,6 +160,15 @@ function SlotSection({
             </div>
           </div>
           {slot.note ? <p className="mt-1 text-sm text-muted">{slot.note}</p> : null}
+          {history.length > 0 ? (
+            <button
+              type="button"
+              className="mt-2 text-sm font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              onClick={() => setHistoryOpen(true)}
+            >
+              Historia
+            </button>
+          ) : null}
         </div>
       )}
       {error ? <p className="mt-3 px-4 text-sm text-clay sm:px-0">{error}</p> : null}
@@ -151,12 +176,90 @@ function SlotSection({
 
       {plan ? (
         <div className="mt-4 sm:mt-6">
-          <WorkoutPlan sessionId={plan.id} muscles={muscles} library={library} composing={composing} />
+          <WorkoutPlan
+            sessionId={plan.id}
+            muscles={muscles}
+            library={library}
+            composeToken={composer?.sessionId === plan.id ? composer.token : 0}
+          />
         </div>
       ) : (
         <p className="mt-4 px-4 text-sm text-muted sm:px-0">Brak ćwiczeń. Dodaj trening, żeby ułożyć plan na ten dzień.</p>
       )}
+      <Drawer
+        open={historyOpen}
+        title={historySessionId ? "Edytuj trening" : "Historia"}
+        onClose={() => {
+          setHistoryOpen(false);
+          setHistorySessionId(null);
+        }}
+      >
+        {historySessionId ? (
+          <div className="flex flex-col gap-4">
+            <button
+              type="button"
+              className="self-start text-sm font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              onClick={() => setHistorySessionId(null)}
+            >
+              ← Historia
+            </button>
+            <WorkoutPlan sessionId={historySessionId} muscles={muscles} library={library} />
+          </div>
+        ) : (
+          <HistoryList sessions={history} onOpen={setHistorySessionId} />
+        )}
+      </Drawer>
     </section>
+  );
+}
+
+function HistoryList({
+  sessions,
+  onOpen,
+}: {
+  sessions: ReturnType<typeof pastSessions>;
+  onOpen: (sessionId: Id<"trainingSessions">) => void;
+}) {
+  if (sessions.length === 0) {
+    return <p className="text-sm text-muted">Brak starszych treningów.</p>;
+  }
+  return (
+    <div className="flex flex-col gap-4 pb-2">
+      {sessions.map((session) => {
+        const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", items: session.items }]).filter(
+          (group) => group.items.length > 0,
+        );
+        return (
+          <button
+            key={session.id}
+            type="button"
+            onClick={() => onOpen(session.id)}
+            className="rounded-2xl bg-gold-soft/80 p-4 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            <span className="mb-3 block text-xs font-medium text-pine">Edytuj</span>
+            {groups.length === 0 ? (
+              <span className="text-sm text-muted">Brak ćwiczeń.</span>
+            ) : (
+              <span className="flex flex-col gap-4">
+                {groups.map((group) => (
+                  <span key={group.id} className="block">
+                    {group.sets ? <span className="block text-xs font-medium uppercase tracking-[0.14em] text-gold">{group.sets} {setsWord(group.sets)}</span> : null}
+                    <span className={group.sets ? "mt-2 block" : "block"}>
+                      {group.items.map((item, index) => (
+                        <span key={item.id} className="flex gap-3 border-t border-line/70 py-2 text-sm first:border-t-0 first:pt-0">
+                          <span className="w-4 shrink-0 text-muted">{index + 1}</span>
+                          <span>{item.name}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                ))}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

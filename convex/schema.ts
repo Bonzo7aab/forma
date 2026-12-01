@@ -105,5 +105,7 @@ export default defineSchema({
     muscle: muscleValue,
     description: v.string(),
     sortOrder: v.number(),
+    equipment: v.optional(v.union(v.literal("cialo"), v.literal("kettlebell"))),
+    catalogKey: v.optional(v.string()),
   }).index("by_muscle_and_order", ["muscle", "sortOrder"]),
 });

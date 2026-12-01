@@ -16,6 +16,7 @@ import type * as exampleExercises from "../exampleExercises.js";
 import type * as exercises from "../exercises.js";
 import type * as groups from "../groups.js";
 import type * as images from "../images.js";
+import type * as lib_catalog from "../lib/catalog.js";
 import type * as lib_groupToken from "../lib/groupToken.js";
 import type * as lib_guard from "../lib/guard.js";
 import type * as lib_muscles from "../lib/muscles.js";
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   exercises: typeof exercises;
   groups: typeof groups;
   images: typeof images;
+  "lib/catalog": typeof lib_catalog;
   "lib/groupToken": typeof lib_groupToken;
   "lib/guard": typeof lib_guard;
   "lib/muscles": typeof lib_muscles;

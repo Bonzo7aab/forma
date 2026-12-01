@@ -1,192 +1,10 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { starterExamples, type Equipment } from "./lib/catalog";
 import { requireAdmin } from "./lib/guard";
 import { muscleList, muscleOrder, muscleValue, type MuscleId } from "./lib/muscles";
 import { optionalText, requiredText } from "./lib/text";
-import { exampleExerciseView, muscleOption } from "./validators";
-
-const starterExamples: Array<{ muscle: MuscleId; name: string; description: string }> = [
-  {
-    muscle: "klatka",
-    name: "Pompki klasyczne",
-    description: "Dłonie pod barkami, ciało w jednej linii. Schodź klatką do podłogi i wypchnij się bez zapadania lędźwi.",
-  },
-  {
-    muscle: "klatka",
-    name: "Pompki szerokie",
-    description: "Dłonie szerzej niż barki. Schodź do rozciągnięcia klatki i wypchnij się, nie tracąc napięcia brzucha.",
-  },
-  {
-    muscle: "klatka",
-    name: "Pompki z nogami na podwyższeniu",
-    description: "Stopy na stopniu, dłonie na podłodze. Schodź klatką między dłońmi. Im wyższe nogi, tym trudniej.",
-  },
-  {
-    muscle: "plecy",
-    name: "Podciąganie nachwytem",
-    description: "Nachwyt na szerokość barków. Ciągnij klatkę do drążka, a łopatki w dół i do tyłu.",
-  },
-  {
-    muscle: "plecy",
-    name: "Australijskie podciąganie",
-    description: "Ciało w linii pod niskim drążkiem. Przyciągnij mostek do drążka, bez unoszenia bioder.",
-  },
-  {
-    muscle: "plecy",
-    name: "Wiosłowanie na kółkach",
-    description: "Trzymaj kółka pod barkami i cofnij tułów. Ciągnij łokcie za siebie, aż dłonie dojdą do żeber.",
-  },
-  {
-    muscle: "barki",
-    name: "Pike push-up",
-    description: "Biodra wysoko, ciało w literze V. Schodź głową między dłońmi i wypchnij się w górę.",
-  },
-  {
-    muscle: "barki",
-    name: "Pompka w staniu na rękach",
-    description: "Brzuch do ściany, ramiona wyprostowane. Schodź głową do podłogi w zakresie, który utrzymasz.",
-  },
-  {
-    muscle: "barki",
-    name: "Unoszenie ręki w podporze",
-    description: "Podpór przodem. Unoś jedną rękę w bok na wysokość barku, bez rotacji bioder.",
-  },
-  {
-    muscle: "biceps",
-    name: "Podciąganie podchwytem",
-    description: "Podchwyt na szerokość barków. Ciągnij drążek do górnej części klatki, łokcie blisko tułowia.",
-  },
-  {
-    muscle: "biceps",
-    name: "Australijskie podciąganie podchwytem",
-    description: "Niski drążek i podchwyt. Przyciągnij mostek do drążka i zatrzymaj napięcie bicepsa u góry.",
-  },
-  {
-    muscle: "biceps",
-    name: "Uginanie ramion na kółkach",
-    description: "Stań w wykroku, kółka przy biodrach. Zegnij łokcie i przyciągnij dłonie w stronę ramion.",
-  },
-  {
-    muscle: "triceps",
-    name: "Dipy na poręczach",
-    description: "Tułów prawie pionowo. Schodź do kąta prostego w łokciach i wypchnij się bez odbicia.",
-  },
-  {
-    muscle: "triceps",
-    name: "Prostowanie ramion w podporze tyłem",
-    description: "Dłonie na podwyższeniu za biodrami. Zegnij łokcie do tyłu, potem wyprostuj ramiona.",
-  },
-  {
-    muscle: "triceps",
-    name: "Pompki wąskie",
-    description: "Dłonie blisko siebie pod mostkiem. Prowadź łokcie wzdłuż żeber i kończ ruch pracą tricepsa.",
-  },
-  {
-    muscle: "przedramiona",
-    name: "Zwis na drążku",
-    description: "Nachwyt, ramiona wyprostowane. Trzymaj łopatki aktywnie i nie bujaj ciałem.",
-  },
-  {
-    muscle: "przedramiona",
-    name: "Zwis na ręczniku",
-    description: "Ręcznik przerzucony przez drążek. Ściskaj oba końce i utrzymaj zwis bez zsuwania dłoni.",
-  },
-  {
-    muscle: "przedramiona",
-    name: "Zwis na jednej ręce",
-    description: "Zacznij z pomocą drugiej dłoni. Stopniowo zdejmuj pomoc, a bark zostaw nisko.",
-  },
-  {
-    muscle: "brzuch",
-    name: "Hollow body",
-    description: "Dolne plecy wciśnięte w podłogę, ramiona i nogi uniesione. Oddychaj bez rozluźniania brzucha.",
-  },
-  {
-    muscle: "brzuch",
-    name: "Unoszenie nóg w zwisie",
-    description: "Zwis na drążku. Unoś proste nogi bez zamachu i delikatnie podwiń miednicę u góry.",
-  },
-  {
-    muscle: "brzuch",
-    name: "Deska",
-    description: "Przedramiona pod barkami, ciało w jednej linii. Nie opuszczaj bioder i nie zadzieraj głowy.",
-  },
-  {
-    muscle: "posladki",
-    name: "Mostek biodrowy",
-    description: "Stopy na podłodze, kolana zgięte. Wypchnij biodra do góry i ściśnij pośladki, żebra w dół.",
-  },
-  {
-    muscle: "posladki",
-    name: "Mostek jednonóż",
-    description: "Jedna stopa na podłodze, druga uniesiona. Wypchnij biodra równo, bez rotacji miednicy.",
-  },
-  {
-    muscle: "posladki",
-    name: "Hip thrust jednonóż",
-    description: "Łopatki na podwyższeniu, jedna stopa na podłodze. Wypchnij biodra, kolano nad piętą.",
-  },
-  {
-    muscle: "czworoglowe",
-    name: "Przysiad",
-    description: "Stopy na szerokość bioder. Siadaj w dół, kolana w linii stóp, tułów możliwie pionowo.",
-  },
-  {
-    muscle: "czworoglowe",
-    name: "Przysiad bułgarski",
-    description: "Tylna stopa na podwyższeniu. Schodź pionowo, a kolano przedniej nogi prowadź nad stopą.",
-  },
-  {
-    muscle: "czworoglowe",
-    name: "Pistol squat",
-    description: "Jedna noga wyprostowana z przodu. Schodź w kontroli, pięta pracującej nogi zostaje na podłodze.",
-  },
-  {
-    muscle: "dwuglowe",
-    name: "Nordic curl",
-    description: "Pięty zablokowane, ciało w linii od kolan do głowy. Opuszczaj się powoli w przód, hamując tyłem uda.",
-  },
-  {
-    muscle: "dwuglowe",
-    name: "Przyciąganie pięt",
-    description: "Leżąc na plecach, pięty na śliskiej powierzchni. Przyciągnij pięty do pośladków, biodra lekko uniesione.",
-  },
-  {
-    muscle: "dwuglowe",
-    name: "Good morning jednonóż",
-    description: "Stań na jednej nodze i zrób zawias w biodrze. Plecy proste, druga noga idzie w tył razem z tułowiem.",
-  },
-  {
-    muscle: "lydki",
-    name: "Wspięcia obunóż",
-    description: "Stojąc, unoś pięty jak najwyżej. Zatrzymaj ruch u góry i powoli opuść pięty.",
-  },
-  {
-    muscle: "lydki",
-    name: "Wspięcia jednonóż",
-    description: "Jedna noga, dłoń przy ścianie dla równowagi. Pełny zakres, bez odbijania się od podłogi.",
-  },
-  {
-    muscle: "lydki",
-    name: "Wspięcia na podwyższeniu",
-    description: "Przód stopy na stopniu. Schodź piętą poniżej poziomu stopnia i wypchnij się w górę.",
-  },
-  {
-    muscle: "caleCialo",
-    name: "Burpee",
-    description: "Z podporu wskocz stopami do przysiadu i wyskocz w górę. Ląduj miękko i od razu wróć do podporu.",
-  },
-  {
-    muscle: "caleCialo",
-    name: "Muscle-up",
-    description: "Z podciągnięcia przejdź nad drążek do podporu. Najpierw z lekkim zamachem, potem bez zamachu.",
-  },
-  {
-    muscle: "caleCialo",
-    name: "Bear crawl",
-    description: "Kolana tuż nad podłogą. Idź krótkim krokiem: przeciwna ręka i noga, biodra na jednej wysokości.",
-  },
-];
+import { equipmentValue, exampleExerciseView, muscleOption } from "./validators";
 
 function present(exercise: {
   _id: import("./_generated/dataModel").Id<"exampleExercises">;
@@ -194,6 +12,8 @@ function present(exercise: {
   muscle: MuscleId;
   description: string;
   sortOrder: number;
+  equipment?: Equipment;
+  catalogKey?: string;
 }) {
   return {
     id: exercise._id,
@@ -201,6 +21,8 @@ function present(exercise: {
     muscle: exercise.muscle,
     description: exercise.description,
     sortOrder: exercise.sortOrder,
+    equipment: exercise.equipment ?? "cialo",
+    catalogKey: exercise.catalogKey ?? null,
   };
 }
 
@@ -218,7 +40,7 @@ export const list = query({
   returns: v.array(exampleExerciseView),
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    const exercises = await ctx.db.query("exampleExercises").take(300);
+    const exercises = await ctx.db.query("exampleExercises").take(500);
     return exercises
       .map(present)
       .sort(
@@ -228,7 +50,12 @@ export const list = query({
 });
 
 export const create = mutation({
-  args: { name: v.string(), muscle: muscleValue, description: v.string() },
+  args: {
+    name: v.string(),
+    muscle: muscleValue,
+    description: v.string(),
+    equipment: v.optional(equipmentValue),
+  },
   returns: v.id("exampleExercises"),
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
@@ -243,6 +70,7 @@ export const create = mutation({
       muscle,
       description: optionalText(args.description, 280, "Opis"),
       sortOrder,
+      equipment: args.equipment ?? "cialo",
     });
   },
 });
@@ -253,6 +81,7 @@ export const update = mutation({
     name: v.string(),
     muscle: muscleValue,
     description: v.string(),
+    equipment: equipmentValue,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -275,6 +104,7 @@ export const update = mutation({
       muscle,
       description: optionalText(args.description, 280, "Opis"),
       sortOrder,
+      equipment: args.equipment,
     });
     return null;
   },
@@ -312,8 +142,55 @@ export const loadExamples = mutation({
         muscle: example.muscle,
         description: example.description,
         sortOrder,
+        equipment: example.equipment,
+        catalogKey: example.catalogKey,
       });
     }
     return { loaded: true, count: starterExamples.length };
+  },
+});
+
+export const ensureCatalog = mutation({
+  args: {},
+  returns: v.object({ inserted: v.number(), stamped: v.number() }),
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+    const rows = await ctx.db.query("exampleExercises").take(500);
+    const byName = new Map(rows.map((row) => [row.name, row]));
+    const keys = new Set(rows.flatMap((row) => (row.catalogKey ? [row.catalogKey] : [])));
+    const nextOrder = new Map<MuscleId, number>();
+    for (const row of rows) {
+      nextOrder.set(row.muscle, Math.max(nextOrder.get(row.muscle) ?? 0, row.sortOrder + 1));
+    }
+    let inserted = 0;
+    let stamped = 0;
+    for (const example of starterExamples) {
+      const existing = byName.get(example.name);
+      if (existing) {
+        if (existing.catalogKey !== example.catalogKey) {
+          await ctx.db.patch("exampleExercises", existing._id, {
+            catalogKey: example.catalogKey,
+            equipment: example.equipment,
+          });
+          stamped += 1;
+        }
+        keys.add(example.catalogKey);
+        continue;
+      }
+      if (keys.has(example.catalogKey)) continue;
+      const sortOrder = nextOrder.get(example.muscle) ?? 0;
+      nextOrder.set(example.muscle, sortOrder + 1);
+      await ctx.db.insert("exampleExercises", {
+        name: example.name,
+        muscle: example.muscle,
+        description: example.description,
+        sortOrder,
+        equipment: example.equipment,
+        catalogKey: example.catalogKey,
+      });
+      keys.add(example.catalogKey);
+      inserted += 1;
+    }
+    return { inserted, stamped };
   },
 });

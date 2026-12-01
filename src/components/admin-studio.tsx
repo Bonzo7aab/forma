@@ -7,7 +7,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { ExerciseEditor } from "@/components/exercise-editor";
 import { Header } from "@/components/header";
-import { Button, Field, Panel, SelectField, TextField } from "@/components/ui";
+import { Button, Drawer, Field, Panel, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   dateInputToUtc,
@@ -32,43 +32,32 @@ export function AdminStudio() {
     <div className="min-h-screen">
       <Header />
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-gold">Administrator</p>
-            <h1 className="mt-2 font-serif text-4xl tracking-tight">Prowadzenie testów</h1>
-            <p className="mt-2 text-sm text-muted">
-              {viewer ? `Zalogowano jako ${viewer.username}. ` : "Sprawdzanie sesji… "}
-              {tab === "cwiczenia"
-                ? "Te ćwiczenia są pomiarami testów i widać je na stronie publicznej."
-                : "Zmiany są od razu widoczne na stronie publicznej."}
-            </p>
-          </div>
-          <div className="no-print grid w-full grid-cols-2 gap-1 rounded-xl border border-line bg-card p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full">
-            {(
-              [
-                ["wyniki", "Wyniki"],
-                ["sklad", "Podopieczni"],
-                ["grupy", "Grupy"],
-                ["cwiczenia", "Ćwiczenia"],
-                ["konto", "Konto"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  if (value !== tab) setFadeTabs(true);
-                  setTab(value);
-                }}
-                className={cn(
-                  "h-10 rounded-lg px-3 text-sm transition-colors duration-200 motion-reduce:transition-none sm:h-9 sm:rounded-full sm:px-4",
-                  tab === value ? "bg-pine text-paper" : "text-muted",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div className="no-print -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
+          {(
+            [
+              ["wyniki", "Testy - wyniki"],
+              ["sklad", "Podopieczni"],
+              ["grupy", "Grupy"],
+              ["cwiczenia", "Testy - ćwiczenia"],
+              ["konto", "Konto"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={tab === value}
+              onClick={() => {
+                if (value !== tab) setFadeTabs(true);
+                setTab(value);
+              }}
+              className={cn(
+                "h-9 shrink-0 rounded-full px-4 text-sm transition-colors duration-200 motion-reduce:transition-none",
+                tab === value ? "bg-pine text-paper" : "border border-line bg-card text-muted hover:text-ink",
+              )}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         {hasSamples ? <SampleBanner /> : null}
         {overview === undefined ? (
@@ -403,6 +392,7 @@ function RosterEditor() {
   const updateAthlete = useMutation(api.athletes.update);
   const setActive = useMutation(api.athletes.setActive);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const grouped = useMemo(() => groupAthletes(athletes ?? []), [athletes]);
   const groupNames = groups?.map((group) => group.name) ?? [];
@@ -415,32 +405,45 @@ function RosterEditor() {
     try {
       await createAthlete({ name: String(data.get("name") ?? ""), group: String(data.get("group") ?? "") });
       form.reset();
+      setCreating(false);
     } catch (cause) {
       setError(errorText(cause));
     }
   }
 
+  function personForm() {
+    return (
+    <form onSubmit={onCreate} className="flex flex-col gap-4">
+      <Field label="Imię i nazwisko">
+        <TextField name="name" required minLength={2} />
+      </Field>
+      <Field label="Grupa" hint="Nowe grupy dodaje się w zakładce Grupy.">
+        <SelectField name="group" required defaultValue="" disabled={groupNames.length === 0}>
+          <option value="">{groupNames.length === 0 ? "Najpierw dodaj grupę" : "Wybierz grupę"}</option>
+          {groupNames.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </SelectField>
+      </Field>
+      {error ? <p className="text-sm text-clay">{error}</p> : null}
+      <Button type="submit" disabled={groupNames.length === 0}>Dodaj podopiecznego</Button>
+    </form>
+    );
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-      <Panel>
+      <div className="lg:hidden">
+        <Button type="button" onClick={() => setCreating(true)}>Nowa osoba</Button>
+        <Drawer open={creating} title="Nowa osoba" onClose={() => setCreating(false)}>
+          {personForm()}
+        </Drawer>
+      </div>
+      <Panel className="hidden lg:block">
         <h2 className="font-serif text-2xl">Nowa osoba</h2>
-        <form onSubmit={onCreate} className="mt-4 flex flex-col gap-4">
-          <Field label="Imię i nazwisko">
-            <TextField name="name" required minLength={2} />
-          </Field>
-          <Field label="Grupa" hint="Nowe grupy dodaje się w zakładce Grupy.">
-            <SelectField name="group" required defaultValue="" disabled={groupNames.length === 0}>
-              <option value="">{groupNames.length === 0 ? "Najpierw dodaj grupę" : "Wybierz grupę"}</option>
-              {groupNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </SelectField>
-          </Field>
-          {error ? <p className="text-sm text-clay">{error}</p> : null}
-          <Button type="submit" disabled={groupNames.length === 0}>Dodaj podopiecznego</Button>
-        </form>
+        <div className="mt-4">{personForm()}</div>
       </Panel>
       <Panel>
         {athletes === undefined ? (
@@ -491,15 +494,16 @@ function RosterEditor() {
                           <Button type="submit">Zapisz</Button>
                         </form>
                       ) : (
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <p className="font-medium">
-                            {athlete.name}
-                            {!athlete.active ? <span className="ml-2 text-xs text-muted">ukryta</span> : null}
-                            {athlete.sample ? <span className="ml-2 text-xs text-gold">przykład</span> : null}
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="flex min-w-0 items-baseline gap-2">
+                            <span className="truncate font-medium">{athlete.name}</span>
+                            {!athlete.active ? <span className="shrink-0 text-xs text-muted">ukryta</span> : null}
+                            {athlete.sample ? <span className="shrink-0 text-xs text-gold">przykład</span> : null}
                           </p>
-                          <div className="flex flex-wrap gap-1 rounded-lg bg-paper px-1.5 py-1 ring-1 ring-line">
-                            <Button variant="ghost" onClick={() => setEditing(athlete.id)}>Edytuj</Button>
+                          <div className="flex shrink-0 gap-0.5">
+                            <Button size="sm" variant="ghost" onClick={() => setEditing(athlete.id)}>Edytuj</Button>
                             <Button
+                              size="sm"
                               variant="ghost"
                               onClick={() => setActive({ athleteId: athlete.id as Id<"athletes">, active: !athlete.active })}
                             >
@@ -527,6 +531,7 @@ function GroupsEditor() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
@@ -536,23 +541,36 @@ function GroupsEditor() {
     try {
       await createGroup({ name: nextName });
       setName("");
+      setCreating(false);
     } catch (cause) {
       setCreateError(errorText(cause));
     }
   }
 
+  function groupForm() {
+    return (
+      <form onSubmit={onCreate} className="flex flex-col gap-4">
+        <p className="text-sm leading-6 text-muted">Grupy powstają tylko tutaj. Potem przypisuje się do nich osoby.</p>
+        <Field label="Nazwa" hint="Na przykład U16 albo Senior.">
+          <TextField name="name" required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        {createError ? <p className="text-sm text-clay">{createError}</p> : null}
+        <Button type="submit">Dodaj grupę</Button>
+      </form>
+    );
+  }
+
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-      <Panel>
+      <div className="lg:hidden">
+        <Button type="button" onClick={() => setCreating(true)}>Nowa grupa</Button>
+        <Drawer open={creating} title="Nowa grupa" onClose={() => setCreating(false)}>
+          {groupForm()}
+        </Drawer>
+      </div>
+      <Panel className="hidden lg:block">
         <h2 className="font-serif text-2xl">Nowa grupa</h2>
-        <p className="mt-2 text-sm leading-6 text-muted">Grupy powstają tylko tutaj. Potem przypisuje się do nich osoby.</p>
-        <form onSubmit={onCreate} className="mt-4 flex flex-col gap-4">
-          <Field label="Nazwa" hint="Na przykład U16 albo Senior.">
-            <TextField name="name" required maxLength={40} value={name} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          {createError ? <p className="text-sm text-clay">{createError}</p> : null}
-          <Button type="submit">Dodaj grupę</Button>
-        </form>
+        <div className="mt-4">{groupForm()}</div>
       </Panel>
       <Panel>
         <h2 className="font-serif text-2xl">Hasła grup</h2>

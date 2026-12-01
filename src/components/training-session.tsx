@@ -1,11 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
+import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
-import { Button, Field, SelectField, TextField } from "@/components/ui";
+import { Button, FormSheet, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, errorText } from "@/lib/format";
 
@@ -48,14 +48,14 @@ function muscleFromInput(muscles: Muscle[], value: string) {
   return match.id;
 }
 
-function exerciseTotal(session: SessionSummary) {
+export function exerciseTotal(session: SessionSummary) {
   if (session.blocks.length > 0) {
     return session.blocks.reduce((sum, block) => sum + block.items.length, 0);
   }
   return session.items.length;
 }
 
-function setsWord(sets: string) {
+export function setsWord(sets: string) {
   const count = Number(sets);
   if (!Number.isInteger(count) || count < 1 || String(count) !== sets.trim()) return "serie";
   if (count === 1) return "seria";
@@ -66,8 +66,11 @@ function setsWord(sets: string) {
 }
 
 export function planSession(slot: Slot) {
-  const ordered = orderedSessions(slot);
-  return ordered.find((session) => exerciseTotal(session) > 0) ?? ordered[0];
+  return orderedSessions(slot)[0];
+}
+
+export function pastSessions(slot: Slot) {
+  return orderedSessions(slot).slice(1);
 }
 
 function nextDateForWeekday(weekday: Weekday) {
@@ -173,14 +176,22 @@ export function WorkoutPlan({
   sessionId,
   muscles,
   library,
-  composing,
+  composeToken = 0,
 }: {
   sessionId: Id<"trainingSessions">;
   muscles: Muscle[];
   library: Example[];
-  composing: boolean;
+  composeToken?: number;
 }) {
   const detail = useQuery(api.trainings.sessionDetail, { sessionId });
+  const [adding, setAdding] = useState(false);
+  const openedToken = useRef(0);
+
+  useEffect(() => {
+    if (!composeToken || composeToken === openedToken.current) return;
+    openedToken.current = composeToken;
+    setAdding(true);
+  }, [composeToken]);
 
   if (detail === undefined) {
     return <div className="h-24 animate-pulse rounded-2xl bg-paper" />;
@@ -189,25 +200,39 @@ export function WorkoutPlan({
     return <p className="text-sm text-muted">Nie znaleziono tego treningu.</p>;
   }
 
-  const composeIndex = composing ? detail.blocks.length - 1 : -1;
+  const blank = detail.blocks.every((block) => block.items.length === 0);
+  const firstBlock = detail.blocks[0];
+
+  if (blank) {
+    return (
+      <div className="px-4 sm:px-0">
+        <p className="text-sm text-muted">Nowy trening</p>
+        <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => setAdding(true)}>
+          Dodaj ćwiczenie
+        </Button>
+        {firstBlock ? (
+          <FormSheet open={adding} title="Nowe ćwiczenie" onClose={() => setAdding(false)}>
+            <AddExercise sessionId={sessionId} blockId={firstBlock.id} muscles={muscles} library={library} />
+          </FormSheet>
+        ) : (
+          <p className="mt-3 text-sm text-muted">Przygotowuję ćwiczenia.</p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-full flex-col gap-3 sm:gap-4">
-      {detail.blocks.length === 0 ? (
-        <p className="text-sm text-muted">Przygotowuję ćwiczenia.</p>
-      ) : (
-        detail.blocks.map((block, index) => (
-          <ExercisePackage
-            key={block.id}
-            sessionId={sessionId}
-            block={block}
-            canRemove={detail.blocks.length > 1}
-            compose={index === composeIndex}
-            muscles={muscles}
-            library={library}
-          />
-        ))
-      )}
+      {detail.blocks.map((block) => (
+        <ExercisePackage
+          key={block.id}
+          sessionId={sessionId}
+          block={block}
+          canRemove={detail.blocks.length > 1}
+          muscles={muscles}
+          library={library}
+        />
+      ))}
     </div>
   );
 }
@@ -216,14 +241,12 @@ function ExercisePackage({
   sessionId,
   block,
   canRemove,
-  compose,
   muscles,
   library,
 }: {
   sessionId: Id<"trainingSessions">;
   block: Block;
   canRemove: boolean;
-  compose: boolean;
   muscles: Muscle[];
   library: Example[];
 }) {
@@ -232,7 +255,7 @@ function ExercisePackage({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const [adding, setAdding] = useState(compose);
+  const [adding, setAdding] = useState(false);
 
   async function onSetsBlur(value: string) {
     if (value === block.sets) return;
@@ -299,29 +322,14 @@ function ExercisePackage({
       {block.items.length === 0 ? (
         <p className="mt-4 text-sm text-muted">Dodaj pierwsze ćwiczenie.</p>
       ) : (
-        <ol className="mt-2 divide-y divide-line/80">
-          {block.items.map((item, itemIndex) => (
-            <WorkoutItem key={item.id} item={item} index={itemIndex} total={block.items.length} muscles={muscles} />
-          ))}
-        </ol>
+        <ExerciseList items={block.items} muscles={muscles} />
       )}
-      {adding ? (
-        <div className="mt-3 rounded-2xl border border-line bg-card p-3 sm:p-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold">Nowe ćwiczenie</p>
-            {block.items.length > 0 ? (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
-                Zamknij
-              </Button>
-            ) : null}
-          </div>
-          <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} />
-        </div>
-      ) : (
-        <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={() => setAdding(true)}>
-          Dodaj ćwiczenie
-        </Button>
-      )}
+      <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={() => setAdding(true)}>
+        Dodaj ćwiczenie
+      </Button>
+      <FormSheet open={adding} title="Nowe ćwiczenie" onClose={() => setAdding(false)}>
+        <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} />
+      </FormSheet>
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
     </section>
   );
@@ -345,6 +353,8 @@ function AddExercise({
   const [pickedId, setPickedId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [showPart, setShowPart] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const activeMuscle = libraryMuscle || muscles[0]?.id || "";
   const choices = library.filter((exercise) => exercise.muscle === activeMuscle);
   const picked = choices.find((exercise) => exercise.id === pickedId) ?? choices[0];
@@ -372,6 +382,11 @@ function AddExercise({
       setPending(false);
     }
   }
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => nameRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   async function onAddExample() {
     if (!picked) return;
@@ -412,21 +427,31 @@ function AddExercise({
       </div>
       {mode === "custom" ? (
         <form onSubmit={onAddCustom} className="mt-3 flex flex-col gap-3">
-          <Field label="Nazwa">
-            <TextField name="name" required minLength={2} maxLength={80} placeholder="Nazwa ćwiczenia" autoComplete="off" className="h-12 text-base" />
-          </Field>
-          <Field label="Partia">
-            <SelectField name="muscle" required defaultValue={muscles[0]?.id ?? ""} disabled={muscles.length === 0} className="h-12 text-base">
+          <TextField ref={nameRef} name="name" required minLength={2} maxLength={80} placeholder="Nazwa ćwiczenia" aria-label="Nazwa" autoComplete="off" autoFocus className="h-12 text-base" />
+          <div className="flex items-center gap-2">
+            <TextField name="reps" maxLength={40} placeholder="Powtórzenia" aria-label="Powtórzenia" className="h-12 min-w-0 flex-1 text-base" />
+            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={showPart}
+                onChange={(event) => setShowPart(event.target.checked)}
+                aria-label="Partia"
+                className="size-4 accent-pine"
+              />
+              Partia
+            </label>
+          </div>
+          {showPart ? (
+            <SelectField name="muscle" required defaultValue={muscles[0]?.id ?? ""} disabled={muscles.length === 0} aria-label="Partia" className="h-12 text-base">
               {muscles.map((muscle) => (
                 <option key={muscle.id} value={muscle.id}>
                   {muscle.label}
                 </option>
               ))}
             </SelectField>
-          </Field>
-          <Field label="Powtórzenia">
-            <TextField name="reps" maxLength={40} placeholder="8-12" className="h-12 text-base" />
-          </Field>
+          ) : (
+            <input type="hidden" name="muscle" value={muscles[0]?.id ?? ""} />
+          )}
           <Button type="submit" className="h-12 w-full" disabled={pending || muscles.length === 0}>
             {pending ? "Zapisywanie…" : "Dodaj ćwiczenie"}
           </Button>
@@ -468,11 +493,16 @@ function AddExercise({
                     aria-pressed={selected}
                     onClick={() => setPickedId(exercise.id)}
                     className={cn(
-                      "min-h-11 rounded-xl px-3 text-left text-sm",
+                      "min-h-11 rounded-xl px-3 py-2 text-left text-sm",
                       selected ? "bg-gold-soft font-medium ring-1 ring-gold" : "bg-card ring-1 ring-line",
                     )}
                   >
-                    {exercise.name}
+                    <span className="block">{exercise.name}</span>
+                    {exercise.equipment === "kettlebell" ? (
+                      <span className="mt-0.5 inline-flex rounded-full bg-gold-soft px-1.5 py-0.5 text-[11px] font-medium text-gold">
+                        Kettlebell
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -488,24 +518,128 @@ function AddExercise({
   );
 }
 
+function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) {
+  const reorderItem = useMutation(api.trainings.reorderItem);
+  const listRef = useRef<HTMLOListElement>(null);
+  const dragId = useRef<string | null>(null);
+  const pointerId = useRef<number | null>(null);
+  const draftRef = useRef<Item[] | null>(null);
+  const [draft, setDraft] = useState<Item[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const shown = draft ?? items;
+
+  function place(clientY: number) {
+    const list = listRef.current;
+    const id = dragId.current;
+    if (!list || !id) return;
+    const rows = [...list.querySelectorAll<HTMLElement>("[data-exercise]")];
+    let beforeId: string | null = null;
+    for (const row of rows) {
+      if (row.dataset.exercise === id) continue;
+      const box = row.getBoundingClientRect();
+      if (clientY < box.top + box.height / 2) {
+        beforeId = row.dataset.exercise ?? null;
+        break;
+      }
+    }
+    const source = draftRef.current ?? items;
+    const moved = source.find((item) => item.id === id);
+    if (!moved) return;
+    const next = source.filter((item) => item.id !== id);
+    const insertAt = beforeId === null ? next.length : next.findIndex((item) => item.id === beforeId);
+    if (insertAt < 0) return;
+    const currentAt = source.findIndex((item) => item.id === id);
+    if (currentAt === insertAt) return;
+    next.splice(insertAt, 0, moved);
+    draftRef.current = next;
+    setDraft(next);
+  }
+
+  function startDrag(id: string, event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragId.current = id;
+    pointerId.current = event.pointerId;
+    draftRef.current = items;
+    setDraft(items);
+  }
+
+  function moveDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerId !== pointerId.current) return;
+    place(event.clientY);
+  }
+
+  async function endDrag(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerId !== pointerId.current) return;
+    place(event.clientY);
+    const id = dragId.current;
+    const final = draftRef.current;
+    dragId.current = null;
+    pointerId.current = null;
+    draftRef.current = null;
+    setDraft(null);
+    if (!id || !final) return;
+    const toIndex = final.findIndex((item) => item.id === id);
+    const fromIndex = items.findIndex((item) => item.id === id);
+    if (toIndex < 0 || toIndex === fromIndex) return;
+    try {
+      await reorderItem({ itemId: id as Id<"trainingItems">, toIndex });
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
+  return (
+    <>
+      <ol ref={listRef} className="mt-2 divide-y divide-line/80">
+        {shown.map((item, itemIndex) => (
+          <WorkoutItem
+            key={item.id}
+            item={item}
+            index={itemIndex}
+            total={shown.length}
+            muscles={muscles}
+            dragging={dragId.current === item.id}
+            onDragStart={startDrag}
+            onDragMove={moveDrag}
+            onDragEnd={(event) => void endDrag(event)}
+          />
+        ))}
+      </ol>
+      {error ? <p className="mt-2 text-sm text-clay">{error}</p> : null}
+    </>
+  );
+}
+
 function WorkoutItem({
   item,
   index,
   total,
   muscles,
+  dragging,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
 }: {
   item: Item;
   index: number;
   total: number;
   muscles: Muscle[];
+  dragging: boolean;
+  onDragStart: (id: string, event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
   const updateItem = useMutation(api.trainings.updateItem);
   const removeItem = useMutation(api.trainings.removeItem);
   const moveItem = useMutation(api.trainings.moveItem);
   const [editing, setEditing] = useState(false);
+  const [showPart, setShowPart] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const lastTap = useRef(0);
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -522,6 +656,7 @@ function WorkoutItem({
         note: "",
       });
       setEditing(false);
+      setShowPart(false);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -529,32 +664,103 @@ function WorkoutItem({
     }
   }
 
+  function onExerciseTap(event: ReactPointerEvent<HTMLDivElement>) {
+    if ((event.target as HTMLElement).closest("button")) return;
+    const now = performance.now();
+    if (now - lastTap.current < 300) {
+      setShowPart(false);
+      setEditing(true);
+      lastTap.current = 0;
+      return;
+    }
+    lastTap.current = now;
+  }
+
   return (
-    <li className="py-2.5">
+    <li data-exercise={item.id} className={cn("py-2.5", dragging && "opacity-60")}>
       {editing ? (
+        <FormSheet
+          open
+          title="Edytuj ćwiczenie"
+          onClose={() => {
+            setShowPart(false);
+            setEditing(false);
+          }}
+        >
         <form onSubmit={onSave} className="flex flex-col gap-3">
           <TextField name="name" required minLength={2} maxLength={80} defaultValue={item.name} aria-label="Nazwa" autoComplete="off" className="h-12 text-base" />
-          <SelectField name="muscle" required defaultValue={item.muscle} aria-label="Partia" className="h-12 text-base">
-            {muscles.map((muscle) => (
-              <option key={muscle.id} value={muscle.id}>
-                {muscle.label}
-              </option>
-            ))}
-          </SelectField>
-          <TextField name="reps" maxLength={40} defaultValue={item.reps} aria-label="Powtórzenia" placeholder="Powtórzenia" className="h-12 text-base" />
+          <div className="flex items-center gap-2">
+            <TextField name="reps" maxLength={40} defaultValue={item.reps} aria-label="Powtórzenia" placeholder="Powtórzenia" className="h-12 min-w-0 flex-1 text-base" />
+            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+              <input
+                type="checkbox"
+                checked={showPart}
+                onChange={(event) => setShowPart(event.target.checked)}
+                aria-label="Partia"
+                className="size-4 accent-pine"
+              />
+              Partia
+            </label>
+          </div>
+          {showPart ? (
+            <SelectField name="muscle" required defaultValue={item.muscle} aria-label="Partia" className="h-12 text-base">
+              {muscles.map((muscle) => (
+                <option key={muscle.id} value={muscle.id}>
+                  {muscle.label}
+                </option>
+              ))}
+            </SelectField>
+          ) : (
+            <input type="hidden" name="muscle" value={item.muscle} />
+          )}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" size="sm" disabled={pending}>
               Zapisz
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setShowPart(false);
+                setEditing(false);
+              }}
+            >
               Anuluj
             </Button>
           </div>
         </form>
+        </FormSheet>
       ) : (
-        <div className="flex items-center gap-2">
-          <span className="w-6 shrink-0 text-sm tabular-nums text-muted">{index + 1}</span>
-          <div className="min-w-0 flex-1">
+        <div
+          className="flex items-center gap-1"
+          onDoubleClick={(event) => {
+            if ((event.target as HTMLElement).closest("button")) return;
+            setShowPart(false);
+            setEditing(true);
+          }}
+          onPointerUp={onExerciseTap}
+        >
+          <button
+            type="button"
+            aria-label="Przeciągnij"
+            onPointerDown={(event) => onDragStart(item.id, event)}
+            onPointerMove={onDragMove}
+            onPointerUp={onDragEnd}
+            onPointerCancel={onDragEnd}
+            className="grid h-8 w-6 shrink-0 cursor-grab touch-none place-items-center rounded-full text-muted outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine active:cursor-grabbing"
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
+              <circle cx="7" cy="6" r="1.2" />
+              <circle cx="13" cy="6" r="1.2" />
+              <circle cx="7" cy="10" r="1.2" />
+              <circle cx="13" cy="10" r="1.2" />
+              <circle cx="7" cy="14" r="1.2" />
+              <circle cx="13" cy="14" r="1.2" />
+            </svg>
+          </button>
+          <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{index + 1}</span>
+          <div className="min-w-0 flex-1 touch-manipulation">
             <p className="font-medium tracking-tight">{item.name}</p>
             {item.reps ? <p className="mt-0.5 text-sm text-muted">{item.reps}</p> : null}
           </div>

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
-import { Button } from "@/components/ui";
+import { Button, Drawer } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { writeGroupToken } from "@/lib/group-session";
 
@@ -16,31 +16,24 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   const router = useRouter();
   const viewer = useQuery(api.currentUser.viewer);
   const { signOut } = useAuthActions();
-  const headerRef = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const onAdmin = pathname.startsWith("/admin");
   const onTraining = pathname.startsWith("/admin/trening");
   const onPanel = pathname === "/admin";
+  const closeMenu = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
 
   useEffect(() => {
-    if (!open) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    function onPointer(event: PointerEvent) {
-      if (!headerRef.current?.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointer);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointer);
+    const query = window.matchMedia("(min-width: 640px)");
+    const close = () => {
+      if (query.matches) setOpen(false);
     };
-  }, [open]);
+    query.addEventListener("change", close);
+    return () => query.removeEventListener("change", close);
+  }, []);
 
   async function onSignOut() {
     setOpen(false);
@@ -50,7 +43,8 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   }
 
   return (
-    <header ref={headerRef} className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md">
+    <>
+    <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
         <Logo compact onClick={() => writeGroupToken(null)} />
         <div className="hidden items-center gap-2 sm:flex">
@@ -75,12 +69,28 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
           )}
         </button>
       </div>
-      {open ? (
-        <div id="site-menu" className="border-t border-line px-4 py-3 sm:hidden">
-          <NavItems layout="menu" viewer={Boolean(viewer)} onAdmin={onAdmin} onPanel={onPanel} onTraining={onTraining} onChangeGroup={onChangeGroup} onSignOut={onSignOut} />
-        </div>
-      ) : null}
     </header>
+    <Drawer open={open} title="Menu" onClose={closeMenu}>
+      <div id="site-menu">
+        <NavItems
+          layout="menu"
+          viewer={Boolean(viewer)}
+          onAdmin={onAdmin}
+          onPanel={onPanel}
+          onTraining={onTraining}
+          onChangeGroup={
+            onChangeGroup
+              ? () => {
+                  closeMenu();
+                  onChangeGroup();
+                }
+              : undefined
+          }
+          onSignOut={onSignOut}
+        />
+      </div>
+    </Drawer>
+    </>
   );
 }
 

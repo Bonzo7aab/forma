@@ -1,4 +1,7 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from "react";
+"use client";
+
+import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
@@ -29,9 +32,13 @@ export function Button({
   );
 }
 
-export function TextField({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export const TextField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function TextField(
+  { className, ...props },
+  ref,
+) {
   return (
     <input
+      ref={ref}
       className={cn(
         "h-11 w-full rounded-xl border border-line bg-card px-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-pine",
         className,
@@ -39,7 +46,7 @@ export function TextField({ className, ...props }: InputHTMLAttributes<HTMLInput
       {...props}
     />
   );
-}
+});
 
 export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return (
@@ -89,4 +96,104 @@ export function Panel({ className, children }: { className?: string; children: R
       {children}
     </section>
   );
+}
+
+export function Drawer({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50">
+      <button type="button" aria-label="Zamknij" className="absolute inset-0 bg-ink/40" onClick={onClose} />
+      <div className="absolute inset-x-0 bottom-0 flex max-h-[min(92vh,48rem)] flex-col overflow-hidden rounded-t-3xl bg-card shadow-[0_-12px_40px_rgba(28,25,21,0.16)]">
+        <div className="shrink-0 px-4 pt-3">
+          <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" />
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="font-serif text-2xl tracking-tight">{title}</h3>
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+              Zamknij
+            </Button>
+          </div>
+        </div>
+        <div className="min-h-0 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function FormSheet({
+  open,
+  title,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const [narrow, setNarrow] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const sheet = (
+    <>
+      <button type="button" aria-label="Zamknij" className="fixed inset-0 z-[60] bg-ink/40 sm:hidden" onClick={onClose} />
+      <div className="fixed inset-x-0 bottom-0 z-[60] max-h-[min(85vh,40rem)] overflow-y-auto rounded-t-3xl bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(28,25,21,0.16)] sm:static sm:z-auto sm:mt-3 sm:max-h-none sm:overflow-visible sm:rounded-2xl sm:border sm:border-line sm:p-4 sm:shadow-none">
+        <div className="mb-4 flex items-center justify-between gap-3 sm:hidden">
+          <h3 className="font-serif text-2xl tracking-tight">{title}</h3>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            Zamknij
+          </Button>
+        </div>
+        {children}
+      </div>
+    </>
+  );
+
+  if (narrow) return createPortal(sheet, document.body);
+  return sheet;
 }

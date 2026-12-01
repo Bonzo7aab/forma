@@ -108,10 +108,14 @@ export const trainingDetailView = v.object({
   blocks: v.array(trainingBlockDetail),
 });
 
+export const equipmentValue = v.union(v.literal("cialo"), v.literal("kettlebell"));
+
 export const exampleExerciseView = v.object({
   id: v.id("exampleExercises"),
   name: v.string(),
   muscle: muscleValue,
   description: v.string(),
   sortOrder: v.number(),
+  equipment: equipmentValue,
+  catalogKey: v.union(v.string(), v.null()),
 });

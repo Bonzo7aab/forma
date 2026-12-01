@@ -59,7 +59,7 @@ function DaySessions({
           {slot.note ? <p className="mt-2 text-sm text-muted">{slot.note}</p> : null}
         </div>
         {plan ? (
-          <WorkoutPlan sessionId={plan.id} muscles={muscles} library={library} composing={false} />
+          <WorkoutPlan sessionId={plan.id} muscles={muscles} library={library} />
         ) : (
           <Panel>
             <p className="text-sm text-muted">Brak ćwiczeń na ten dzień.</p>
