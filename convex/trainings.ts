@@ -8,11 +8,34 @@ import { optionalText, requiredText } from "./lib/text";
 import { weekdayValue } from "./lib/weekdays";
 import { trainingDetailView, trainingSlotView } from "./validators";
 
+const blockFormats = new Set(["EMOM", "E2MOM", "AMRAP", "Tabata", "For Time", "Obwód", "Chipper"]);
+const blockPresetSets: Record<string, string> = {
+  EMOM: "10",
+  E2MOM: "10",
+  AMRAP: "10",
+  Tabata: "8",
+  "For Time": "",
+  Obwód: "3",
+  Chipper: "",
+};
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/;
 const earliest = Date.parse("2000-01-01T00:00:00.000Z");
 const latest = Date.parse("2100-01-01T00:00:00.000Z");
 
 type ReadCtx = QueryCtx | MutationCtx;
+
+function blockFormat(value: string | undefined) {
+  if (!value || value === "seria") return undefined;
+  if (!blockFormats.has(value)) {
+    throw new ConvexError("Nieznany rodzaj treningu.");
+  }
+  return value;
+}
+
+function presetSets(format: string | undefined) {
+  if (!format) return "";
+  return blockPresetSets[format] ?? "";
+}
 
 function clock(value: string) {
   const match = timePattern.exec(value.trim());
@@ -82,7 +105,7 @@ async function blocksFor(ctx: ReadCtx, sessionId: Id<"trainingSessions">) {
 function groupedBlocks<
   T extends { _id: Id<"trainingItems">; blockId?: Id<"trainingBlocks">; sortOrder: number; name: string },
 >(
-  blocks: { _id: Id<"trainingBlocks">; sets: string; sortOrder: number }[],
+  blocks: { _id: Id<"trainingBlocks">; sets: string; sortOrder: number; format?: string }[],
   items: T[],
 ) {
   const used = new Set<string>();
@@ -266,6 +289,7 @@ export const board = query({
           blocks: groups.map(({ block, items: rows }) => ({
             id: block._id,
             sets: block.sets,
+            ...(block.format ? { format: block.format } : {}),
             items: rows.map(lineSummary),
           })),
           items: items.map(lineSummary),
@@ -306,6 +330,7 @@ export const sessionDetail = query({
       blocks: groups.map(({ block, items: rows }) => ({
         id: block._id,
         sets: block.sets,
+        ...(block.format ? { format: block.format } : {}),
         sortOrder: block.sortOrder,
         items: rows.map(presentItem),
       })),
@@ -422,16 +447,18 @@ export const backfillBlocks = internalMutation({
 });
 
 export const createBlock = mutation({
-  args: { sessionId: v.id("trainingSessions") },
+  args: { sessionId: v.id("trainingSessions"), format: v.optional(v.string()) },
   returns: v.id("trainingBlocks"),
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
     await requireSession(ctx, args.sessionId);
     const blocks = await blocksFor(ctx, args.sessionId);
     const sortOrder = blocks.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
+    const format = blockFormat(args.format);
     return await ctx.db.insert("trainingBlocks", {
       sessionId: args.sessionId,
-      sets: "",
+      sets: presetSets(format),
+      ...(format ? { format } : {}),
       sortOrder,
     });
   },
@@ -528,7 +555,7 @@ export const copyIntoSession = mutation({
     const source = await requireSession(ctx, args.sourceSessionId);
     const target = await requireSession(ctx, args.targetSessionId);
     const groups = groupedBlocks(await blocksFor(ctx, source._id), await itemsFor(ctx, source._id)).filter(
-      (group) => group.items.length > 0 || group.block.sets.trim() !== "",
+      (group) => group.items.length > 0 || group.block.sets.trim() !== "" || Boolean(group.block.format),
     );
     if (!groups.some((group) => group.items.length > 0)) {
       throw new ConvexError("Ten trening nie ma ćwiczeń.");
@@ -546,6 +573,7 @@ export const copyIntoSession = mutation({
       const blockId = await ctx.db.insert("trainingBlocks", {
         sessionId: target._id,
         sets: block.sets,
+        ...(block.format ? { format: block.format } : {}),
         sortOrder: blockOrder,
       });
       blockOrder += 1;

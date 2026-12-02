@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { FormEvent, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -68,6 +68,26 @@ export function exerciseTotal(session: SessionSummary) {
     return session.blocks.reduce((sum, block) => sum + block.items.length, 0);
   }
   return session.items.length;
+}
+
+export const seriesKinds = [
+  { id: "seria", label: "seria", detail: "" },
+  { id: "EMOM", label: "EMOM", detail: "co 1 min" },
+  { id: "AMRAP", label: "AMRAP", detail: "min" },
+  { id: "Tabata", label: "Tabata", detail: "20s praca, 10s przerwa" },
+  { id: "For Time", label: "For Time", detail: "jak najszybciej" },
+  { id: "Obwód", label: "Obwód", detail: "40s praca, 20s przerwa" },
+  { id: "E2MOM", label: "E2MOM", detail: "co 2 min" },
+  { id: "Chipper", label: "Chipper", detail: "jedna runda, od góry" },
+] as const;
+
+export function blockKindLabel(sets: string, format?: string) {
+  if (format && format !== "seria") return format;
+  return setsWord(sets);
+}
+
+export function blockTiming(format?: string) {
+  return seriesKinds.find((kind) => kind.id === format)?.detail ?? "";
 }
 
 export function setsWord(sets: string) {
@@ -192,11 +212,13 @@ export function WorkoutPlan({
   muscles,
   library,
   composeToken = 0,
+  onHistory,
 }: {
   sessionId: Id<"trainingSessions">;
   muscles: Muscle[];
   library: Example[];
   composeToken?: number;
+  onHistory?: () => void;
 }) {
   const detail = useQuery(api.trainings.sessionDetail, { sessionId });
   const [composer, setComposer] = useState<Id<"trainingBlocks"> | null>(null);
@@ -230,20 +252,19 @@ export function WorkoutPlan({
             library={library}
             onClose={() => setComposer(null)}
           />
-        ) : firstBlock ? (
-          <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => setComposer(firstBlock.id)}>
-            Dodaj ćwiczenie
-          </Button>
-        ) : (
+        ) : firstBlock ? null : (
           <p className="mt-3 text-sm text-muted">Przygotowuję ćwiczenia.</p>
         )}
+        {firstBlock ? (
+          <PlanActions composing={composer === firstBlock.id} onAdd={() => setComposer(firstBlock.id)} onHistory={onHistory} />
+        ) : null}
       </div>
     );
   }
 
   return (
     <div className="flex w-full flex-col gap-3 sm:gap-4">
-      {detail.blocks.map((block) => (
+      {detail.blocks.map((block, index) => (
         <ExercisePackage
           key={block.id}
           sessionId={sessionId}
@@ -254,6 +275,8 @@ export function WorkoutPlan({
           composing={composer === block.id}
           onCompose={() => setComposer(block.id)}
           onStop={() => setComposer(null)}
+          onHistory={index === detail.blocks.length - 1 ? onHistory : undefined}
+          onAddBlock={index === detail.blocks.length - 1 ? true : undefined}
         />
       ))}
     </div>
@@ -269,6 +292,8 @@ function ExercisePackage({
   composing,
   onCompose,
   onStop,
+  onHistory,
+  onAddBlock,
 }: {
   sessionId: Id<"trainingSessions">;
   block: Block;
@@ -278,11 +303,15 @@ function ExercisePackage({
   composing: boolean;
   onCompose: () => void;
   onStop: () => void;
+  onHistory?: () => void;
+  onAddBlock?: boolean;
 }) {
   const setBlockSets = useMutation(api.trainings.setBlockSets);
   const removeBlock = useMutation(api.trainings.removeBlock);
+  const createBlock = useMutation(api.trainings.createBlock);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
 
   async function onSetsBlur(value: string) {
@@ -297,21 +326,38 @@ function ExercisePackage({
 
   return (
     <section className="bg-gold-soft/70 p-4 sm:rounded-2xl">
-      <div className="flex items-baseline justify-between gap-3">
-        <label className="flex items-center gap-2">
+      <div className="flex items-center gap-2">
+        <label className="flex items-center gap-1.5">
           <input
             key={block.sets}
             defaultValue={block.sets}
             maxLength={24}
-            placeholder="4"
+            placeholder={block.format ? "" : "4"}
             inputMode="numeric"
             aria-label="Serie"
             onBlur={(event) => onSetsBlur(event.target.value)}
-            className="h-11 w-16 rounded-xl border border-line bg-card text-center text-lg font-semibold text-ink outline-none focus:border-pine"
+            className="h-9 w-12 rounded-lg border border-line bg-card text-center text-base font-semibold text-ink outline-none focus:border-pine"
           />
-          <span className="text-sm font-medium text-muted">{setsWord(block.sets)}</span>
+          <span className="text-sm font-medium text-muted">{blockKindLabel(block.sets, block.format)}</span>
         </label>
+        {onAddBlock ? (
+          <AddSeriesMenu
+            pending={adding}
+            onAdd={async (format) => {
+              setAdding(true);
+              setError(null);
+              try {
+                await createBlock({ sessionId, ...(format ? { format } : {}) });
+              } catch (cause) {
+                setError(errorText(cause));
+              } finally {
+                setAdding(false);
+              }
+            }}
+          />
+        ) : null}
         {canRemove ? (
+          <div className="ml-auto">
           <QuietMenu label="Opcje serii" onClose={() => setConfirm(false)}>
             {confirm ? (
               <div className="px-2 py-1.5">
@@ -345,22 +391,156 @@ function ExercisePackage({
               </MenuButton>
             )}
           </QuietMenu>
+          </div>
         ) : null}
       </div>
+      {blockTiming(block.format) ? <p className="mt-1 text-xs text-muted">{blockTiming(block.format)}</p> : null}
       {block.items.length === 0 && !composing ? (
         <p className="mt-4 text-sm text-muted">Dodaj pierwsze ćwiczenie.</p>
       ) : block.items.length > 0 ? (
         <ExerciseList items={block.items} muscles={muscles} />
       ) : null}
-      {composing ? (
-        <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} onClose={onStop} />
-      ) : (
-        <Button type="button" variant="secondary" size="sm" className="mt-4" onClick={onCompose}>
+      {composing ? <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} onClose={onStop} /> : null}
+      <PlanActions composing={composing} onAdd={onCompose} onHistory={onHistory} />
+      {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
+    </section>
+  );
+}
+
+function AddSeriesMenu({
+  pending,
+  onAdd,
+}: {
+  pending: boolean;
+  onAdd: (format?: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const tapTimer = useRef<number | null>(null);
+
+  function close() {
+    setOpen(false);
+  }
+
+  function clearTap() {
+    if (tapTimer.current === null) return;
+    window.clearTimeout(tapTimer.current);
+    tapTimer.current = null;
+  }
+
+  useEffect(() => {
+    const timer = tapTimer;
+    const menu = menuRef;
+    function cancel() {
+      if (timer.current === null) return;
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+    function onPointer(event: PointerEvent) {
+      if (menu.current?.contains(event.target as Node)) return;
+      cancel();
+      setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      cancel();
+      setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+      cancel();
+    };
+  }, []);
+
+  function onPlusClick() {
+    if (pending) return;
+    if (open) {
+      clearTap();
+      close();
+      return;
+    }
+    if (tapTimer.current !== null) {
+      clearTap();
+      void onAdd(undefined);
+      return;
+    }
+    tapTimer.current = window.setTimeout(() => {
+      tapTimer.current = null;
+      setOpen(true);
+    }, 280);
+  }
+
+  function pick(id: string) {
+    if (pending) return;
+    clearTap();
+    close();
+    void onAdd(id === "seria" ? undefined : id);
+  }
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        aria-label="Dodaj serię. Dwukrotne stuknięcie dodaje serię."
+        title="Dwukrotne stuknięcie dodaje serię"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        disabled={pending}
+        onClick={onPlusClick}
+        className="grid h-9 w-9 place-items-center rounded-full text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
+      >
+        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <path d="M10 4v12M4 10h12" />
+        </svg>
+      </button>
+      {open ? (
+        <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-56 rounded-2xl border border-line bg-card p-1.5 shadow-lg">
+          {seriesKinds.map((kind) => (
+            <div key={kind.id}>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => pick(kind.id)}
+                className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
+              >
+                <span>{kind.label}</span>
+                {kind.detail ? <span className="mt-0.5 block text-xs text-muted">{kind.detail}</span> : null}
+              </button>
+              {kind.id === "seria" ? <div className="my-1 border-t border-line" /> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PlanActions({
+  composing,
+  onAdd,
+  onHistory,
+}: {
+  composing: boolean;
+  onAdd: () => void;
+  onHistory?: () => void;
+}) {
+  if (composing && !onHistory) return null;
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+      {composing ? null : (
+        <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
           Dodaj ćwiczenie
         </Button>
       )}
-      {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
-    </section>
+      {onHistory ? (
+        <Button type="button" size="sm" className="ml-auto" onClick={onHistory}>
+          Historia
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -701,14 +881,14 @@ function WorkoutItem({ item, index, muscles }: { item: Item; index: number; musc
     };
   }, [confirm]);
 
-  function onExerciseTap(event: ReactPointerEvent<HTMLDivElement>) {
+  function onExerciseClick(event: ReactMouseEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("button")) return;
     const now = performance.now();
-    if (now - lastTap.current < 300) {
+    if (now - lastTap.current < 500) {
+      lastTap.current = 0;
       disarm();
       setShowPart(false);
       setEditing(true);
-      lastTap.current = 0;
       return;
     }
     lastTap.current = now;
@@ -793,16 +973,7 @@ function WorkoutItem({ item, index, muscles }: { item: Item; index: number; musc
         </form>
         </FormSheet>
       ) : (
-        <div
-          className="flex items-center gap-1"
-          onDoubleClick={(event) => {
-            if ((event.target as HTMLElement).closest("button")) return;
-            disarm();
-            setShowPart(false);
-            setEditing(true);
-          }}
-          onPointerUp={onExerciseTap}
-        >
+        <div className="flex touch-manipulation items-center gap-1" onClick={onExerciseClick} onDoubleClick={onExerciseClick}>
           <button
             type="button"
             ref={setActivatorNodeRef}

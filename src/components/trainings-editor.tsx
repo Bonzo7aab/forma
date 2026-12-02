@@ -9,7 +9,8 @@ import {
   exerciseTotal,
   pastSessions,
   planSession,
-  setsWord,
+  blockKindLabel,
+  blockTiming,
   useAddTraining,
   useTrainingBoard,
   weekdayFromInput,
@@ -25,17 +26,7 @@ export function TrainingsEditor() {
   if (!ready || board === undefined) {
     return <Loader label="Ładowanie treningów" />;
   }
-  if (board.length === 0) {
-    return (
-      <Panel>
-        <p className="text-sm text-muted">Nie ma jeszcze dni treningów.</p>
-      </Panel>
-    );
-  }
-
-  return (
-    <TrainingDays board={board} muscles={muscles} library={library} />
-  );
+  return <TrainingDays board={board} muscles={muscles} library={library} />;
 }
 
 function TrainingDays({
@@ -49,9 +40,94 @@ function TrainingDays({
 }) {
   return (
     <div className="-mx-4 flex flex-col gap-8 sm:mx-0 sm:gap-4">
-      {board.map((slot) => (
-        <SlotSection key={slot.id} slot={slot} muscles={muscles} library={library} />
-      ))}
+      {board.length === 0 ? (
+        <Panel>
+          <p className="text-sm text-muted">Nie ma jeszcze dni treningów.</p>
+        </Panel>
+      ) : (
+        board.map((slot) => <SlotSection key={slot.id} slot={slot} muscles={muscles} library={library} />)
+      )}
+      <AddDay taken={board.map((slot) => slot.weekday)} />
+    </div>
+  );
+}
+
+function AddDay({ taken }: { taken: number[] }) {
+  const createSlot = useMutation(api.trainings.createSlot);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const weekday = weekdays.find((day) => !taken.includes(day.value))?.value ?? 1;
+
+  async function onSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setPending(true);
+    setError(null);
+    try {
+      const slotId = await createSlot({
+        weekday: weekdayFromInput(String(data.get("weekday") ?? "")),
+        time: String(data.get("time") ?? ""),
+        note: "",
+      });
+      setOpen(false);
+      window.setTimeout(() => {
+        document.querySelector(`[data-training-day="${slotId}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 50);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="px-4 sm:px-0">
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
+        Nowy dzień
+      </Button>
+      {open ? (
+        <FormSheet
+          open
+          title="Nowy dzień"
+          onClose={() => {
+            setError(null);
+            setOpen(false);
+          }}
+        >
+          <form key={weekday} onSubmit={onSave} className="grid gap-3 px-4 sm:grid-cols-2 sm:px-0">
+            <Field label="Dzień">
+              <SelectField name="weekday" required defaultValue={String(weekday)} className="h-12 text-base">
+                {weekdays.map((day) => (
+                  <option key={day.value} value={day.value}>
+                    {day.label}
+                  </option>
+                ))}
+              </SelectField>
+            </Field>
+            <Field label="Godzina">
+              <TextField name="time" type="time" required step={60} defaultValue="18:00" className="h-12 text-base" />
+            </Field>
+            {error ? <p className="text-sm text-clay sm:col-span-2">{error}</p> : null}
+            <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+              <Button type="submit" className="h-12 w-full" disabled={pending}>
+                {pending ? "Zapisywanie…" : "Dodaj"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-12 w-full"
+                onClick={() => {
+                  setError(null);
+                  setOpen(false);
+                }}
+              >
+                Anuluj
+              </Button>
+            </div>
+          </form>
+        </FormSheet>
+      ) : null}
     </div>
   );
 }
@@ -197,15 +273,6 @@ function SlotSection({
             </div>
           </div>
           {slot.note ? <p className="mt-1 text-sm text-muted">{slot.note}</p> : null}
-          {history.length > 0 ? (
-            <button
-              type="button"
-              className="mt-2 text-sm font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-              onClick={() => setHistoryOpen(true)}
-            >
-              Historia
-            </button>
-          ) : null}
         </div>
       )}
       {error ? <p className="mt-3 px-4 text-sm text-clay sm:px-0">{error}</p> : null}
@@ -218,6 +285,7 @@ function SlotSection({
             muscles={muscles}
             library={library}
             composeToken={composer?.sessionId === plan.id ? composer.token : 0}
+            onHistory={history.length > 0 ? () => setHistoryOpen(true) : undefined}
           />
         </div>
       ) : (
@@ -282,8 +350,8 @@ function HistoryList({
     <div className="flex flex-col gap-4 pb-2">
       {error ? <p className="text-sm text-clay">{error}</p> : null}
       {sessions.map((session) => {
-        const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", items: session.items }]).filter(
-          (group) => group.items.length > 0 || group.sets.trim() !== "",
+        const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", format: undefined, items: session.items }]).filter(
+          (group) => group.items.length > 0 || group.sets.trim() !== "" || Boolean(group.format),
         );
         const empty = groups.every((group) => group.items.length === 0);
         const busy = copying !== null;
@@ -316,9 +384,13 @@ function HistoryList({
               <div className="flex flex-col gap-4">
                 {groups.map((group) => (
                   <div key={group.id}>
-                    {group.sets ? (
+                    {group.sets || group.format ? (
                       <p className="text-xs font-medium uppercase tracking-[0.14em] text-gold">
-                        {group.sets} {setsWord(group.sets)}
+                        {group.sets ? `${group.sets} ` : ""}
+                        {blockKindLabel(group.sets, group.format)}
+                        {blockTiming(group.format) ? (
+                          <span className="normal-case tracking-normal"> · {blockTiming(group.format)}</span>
+                        ) : null}
                       </p>
                     ) : null}
                     <div className={group.sets ? "mt-2" : undefined}>

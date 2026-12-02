@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 
@@ -187,6 +187,19 @@ export function FormSheet({
   children: ReactNode;
 }) {
   const [narrow, setNarrow] = useState(false);
+  const dismissReady = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    dismissReady.current = false;
+    const id = window.setTimeout(() => {
+      dismissReady.current = true;
+    }, 400);
+    return () => {
+      dismissReady.current = false;
+      window.clearTimeout(id);
+    };
+  }, [open]);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 639px)");
@@ -212,7 +225,15 @@ export function FormSheet({
 
   const sheet = (
     <>
-      <button type="button" aria-label="Zamknij" className="fixed inset-0 z-[60] bg-ink/40 sm:hidden" onClick={onClose} />
+      <button
+        type="button"
+        aria-label="Zamknij"
+        className="fixed inset-0 z-[60] bg-ink/40 sm:hidden"
+        onClick={() => {
+          if (!dismissReady.current) return;
+          onClose();
+        }}
+      />
       <div className="fixed inset-x-0 bottom-0 z-[60] max-h-[min(85vh,40rem)] overflow-y-auto rounded-t-3xl bg-card p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-12px_40px_rgba(28,25,21,0.16)] sm:static sm:z-auto sm:mt-3 sm:max-h-none sm:overflow-visible sm:rounded-2xl sm:border sm:border-line sm:p-4 sm:shadow-none">
         <div className="mb-4 flex items-center justify-between gap-3 sm:hidden">
           <h3 className="font-serif text-2xl tracking-tight">{title}</h3>

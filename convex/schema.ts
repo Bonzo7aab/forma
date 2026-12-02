@@ -87,6 +87,7 @@ export default defineSchema({
   trainingBlocks: defineTable({
     sessionId: v.id("trainingSessions"),
     sets: v.string(),
+    format: v.optional(v.string()),
     sortOrder: v.number(),
   }).index("by_session", ["sessionId"]),
   trainingItems: defineTable({

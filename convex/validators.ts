@@ -65,6 +65,7 @@ export const trainingLineSummary = v.object({
 export const trainingBlockSummary = v.object({
   id: v.id("trainingBlocks"),
   sets: v.string(),
+  format: v.optional(v.string()),
   items: v.array(trainingLineSummary),
 });
 
@@ -98,6 +99,7 @@ export const trainingItemView = v.object({
 export const trainingBlockDetail = v.object({
   id: v.id("trainingBlocks"),
   sets: v.string(),
+  format: v.optional(v.string()),
   sortOrder: v.number(),
   items: v.array(trainingItemView),
 });
