@@ -1,12 +1,19 @@
-const staticCache = "forma-static-v1";
-const pageCache = "forma-pages-v1";
+const staticCache = "forma-static-v2";
+const pageCache = "forma-pages-v2";
+const currentCaches = [staticCache, pageCache];
 
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((key) => !currentCaches.includes(key)).map((key) => caches.delete(key)));
+      await self.clients.claim();
+    })(),
+  );
 });
 
 self.addEventListener("fetch", (event) => {
@@ -14,7 +21,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/auth/")) return;
+  if (url.pathname === "/api/version" || url.pathname.startsWith("/auth/")) return;
 
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/") || url.pathname.startsWith("/fonts/")) {
     event.respondWith(cacheFirst(staticCache, request));
@@ -37,7 +44,7 @@ async function cacheFirst(cacheName, request) {
 async function networkFirst(cacheName, request) {
   const cache = await caches.open(cacheName);
   try {
-    const response = await fetch(request);
+    const response = await fetch(request, { cache: "no-store" });
     if (response.ok && !response.redirected) await cache.put(request, response.clone());
     return response;
   } catch (error) {

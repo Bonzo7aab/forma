@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
           { key: "Service-Worker-Allowed", value: "/" },
         ],
       },
+      {
+        source: "/api/version",
+        headers: [{ key: "Cache-Control", value: "no-store" }],
+      },
     ];
   },
   turbopack: {

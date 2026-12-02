@@ -2,6 +2,10 @@ import type { Metadata } from "next";
 
 const PRODUCTION_ORIGIN = "https://forma-cali.vercel.app";
 
+export function appVersion() {
+  return process.env.VERCEL_DEPLOYMENT_ID?.trim() || "dev";
+}
+
 export function siteOrigin() {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
   if (configured) return configured;

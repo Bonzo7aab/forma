@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { RegisterServiceWorker } from "@/components/register-sw";
 import { TimerNavProvider } from "@/components/timer-nav";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
-import { siteOrigin } from "@/lib/site";
+import { appVersion, siteOrigin } from "@/lib/site";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -41,7 +41,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="pl" className={`${nunito.variable} h-full antialiased`}>
       <body className="min-h-full">
-        <RegisterServiceWorker />
+        <RegisterServiceWorker version={appVersion()} />
         <Suspense fallback={<div className="min-h-screen bg-paper" />}>
           <ConvexAuthNextjsServerProvider>
             <TimerNavProvider>{children}</TimerNavProvider>
