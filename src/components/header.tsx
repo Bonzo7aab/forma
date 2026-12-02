@@ -7,6 +7,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
+import { TimerNavButton } from "@/components/timer-nav";
 import { Button, Drawer, Loader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { writeGroupToken } from "@/lib/group-session";
@@ -47,10 +48,12 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
     <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md">
       <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
         <Logo compact onClick={() => writeGroupToken(null)} />
-        <div className="hidden items-center gap-2 sm:flex">
-          <NavItems layout="bar" session={sessionOf(viewer)} onAdmin={onAdmin} onPanel={onPanel} onTraining={onTraining} onChangeGroup={onChangeGroup} onSignOut={onSignOut} />
-        </div>
-        <button
+        <div className="flex items-center gap-2">
+          <TimerNavButton />
+          <div className="hidden items-center gap-2 sm:flex">
+            <NavItems layout="bar" session={sessionOf(viewer)} onAdmin={onAdmin} onPanel={onPanel} onTraining={onTraining} onChangeGroup={onChangeGroup} onSignOut={onSignOut} />
+          </div>
+          <button
           type="button"
           className="grid h-10 w-10 place-items-center rounded-full border border-line bg-card text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:hidden"
           aria-label={open ? "Zamknij menu" : "Menu"}
@@ -68,6 +71,7 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
             </svg>
           )}
         </button>
+        </div>
       </div>
     </header>
     <Drawer open={open} title="Menu" onClose={closeMenu}>

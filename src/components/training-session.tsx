@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -9,9 +9,13 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
+import { InfoTip } from "@/components/info-tip";
+import { IntervalTimer } from "@/components/interval-timer";
+import { useRegisterTimer } from "@/components/timer-nav";
 import { Button, FormSheet, Loader, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, errorText } from "@/lib/format";
+import { timerTitle, timingDetail, type Timing } from "@/lib/interval";
 
 export const weekdays = [
   { value: 1, label: "Poniedziałek" },
@@ -86,8 +90,9 @@ export function blockKindLabel(sets: string, format?: string) {
   return setsWord(sets);
 }
 
-export function blockTiming(format?: string) {
-  return seriesKinds.find((kind) => kind.id === format)?.detail ?? "";
+export function blockTiming(format?: string, timing?: Partial<Timing>) {
+  const preset = seriesKinds.find((kind) => kind.id === format)?.detail ?? "";
+  return timingDetail(format, timing, preset);
 }
 
 export function setsWord(sets: string) {
@@ -269,6 +274,8 @@ export function WorkoutPlan({
           key={block.id}
           sessionId={sessionId}
           block={block}
+          timerLabel={timerMenuLabel(block, index, detail.blocks)}
+          timerOrder={index}
           canRemove={detail.blocks.length > 1}
           muscles={muscles}
           library={library}
@@ -286,6 +293,8 @@ export function WorkoutPlan({
 function ExercisePackage({
   sessionId,
   block,
+  timerLabel,
+  timerOrder,
   canRemove,
   muscles,
   library,
@@ -297,6 +306,8 @@ function ExercisePackage({
 }: {
   sessionId: Id<"trainingSessions">;
   block: Block;
+  timerLabel: string;
+  timerOrder: number;
   canRemove: boolean;
   muscles: Muscle[];
   library: Example[];
@@ -307,12 +318,16 @@ function ExercisePackage({
   onAddBlock?: boolean;
 }) {
   const setBlockSets = useMutation(api.trainings.setBlockSets);
+  const setBlockTiming = useMutation(api.trainings.setBlockTiming);
   const removeBlock = useMutation(api.trainings.removeBlock);
   const createBlock = useMutation(api.trainings.createBlock);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const openTimer = useCallback(() => setTimerOpen(true), []);
+  useRegisterTimer(block.id, timerLabel, timerOrder, openTimer);
 
   async function onSetsBlur(value: string) {
     if (value === block.sets) return;
@@ -324,9 +339,11 @@ function ExercisePackage({
     }
   }
 
+  const timingLine = blockTiming(block.format, block);
+
   return (
     <section className="bg-gold-soft/70 p-4 sm:rounded-2xl">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5">
           <input
             key={block.sets}
@@ -394,17 +411,44 @@ function ExercisePackage({
           </div>
         ) : null}
       </div>
-      {blockTiming(block.format) ? <p className="mt-1 text-xs text-muted">{blockTiming(block.format)}</p> : null}
+      {timingLine ? <p className="mt-1 text-xs text-muted">{timingLine}</p> : null}
       {block.items.length === 0 && !composing ? (
         <p className="mt-4 text-sm text-muted">Dodaj pierwsze ćwiczenie.</p>
       ) : block.items.length > 0 ? (
-        <ExerciseList items={block.items} muscles={muscles} />
+        <ExerciseList items={block.items} muscles={muscles} library={library} />
       ) : null}
       {composing ? <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} onClose={onStop} /> : null}
       <PlanActions composing={composing} onAdd={onCompose} onHistory={onHistory} />
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
+      <IntervalTimer
+        open={timerOpen}
+        format={block.format}
+        sets={block.sets}
+        workSec={block.workSec}
+        restSec={block.restSec}
+        prepareSec={block.prepareSec}
+        exercises={block.items.map((item) => item.name)}
+        descriptions={block.items.map((item) => exerciseDescription(item, library))}
+        onClose={() => setTimerOpen(false)}
+        onSave={async (value) => {
+          await setBlockTiming({
+            blockId: block.id,
+            sets: value.sets ?? block.sets,
+            format: value.format,
+            workSec: value.workSec,
+            restSec: value.restSec,
+            prepareSec: value.prepareSec,
+          });
+        }}
+      />
     </section>
   );
+}
+
+function timerMenuLabel(block: Block, index: number, blocks: Block[]) {
+  const title = timerTitle(block.format);
+  const same = blocks.filter((item) => timerTitle(item.format) === title).length;
+  return same > 1 ? `${title} ${index + 1}` : title;
 }
 
 function AddSeriesMenu({
@@ -751,16 +795,25 @@ function GripIcon() {
   );
 }
 
-function ExerciseLabel({ item }: { item: Item }) {
+function exerciseDescription(item: Item, library: Example[]) {
+  const linked = item.exampleExerciseId ? library.find((exercise) => exercise.id === item.exampleExerciseId) : undefined;
+  const named = library.find((exercise) => exercise.name.trim().toLocaleLowerCase("pl") === item.name.trim().toLocaleLowerCase("pl"));
+  return (linked?.description || named?.description || "").trim();
+}
+
+function ExerciseLabel({ item, description }: { item: Item; description: string }) {
   return (
     <div className="min-w-0 flex-1 touch-manipulation">
-      <p className="truncate font-medium tracking-tight">{item.name}</p>
+      <div className="flex min-w-0 items-center gap-1">
+        <p className="min-w-0 truncate font-medium tracking-tight">{item.name}</p>
+        <InfoTip label={`Co to jest: ${item.name}`} text={description} className="text-muted" />
+      </div>
       {item.reps ? <p className="mt-0.5 text-sm text-muted">{item.reps}</p> : null}
     </div>
   );
 }
 
-function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) {
+function ExerciseList({ items, muscles, library }: { items: Item[]; muscles: Muscle[]; library: Example[] }) {
   const reorderItem = useMutation(api.trainings.reorderItem);
   const [pendingOrder, setPendingOrder] = useState<Item[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -805,7 +858,7 @@ function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) 
       <SortableContext items={order.map((item) => item.id)} strategy={verticalListSortingStrategy}>
         <ol className="mt-2">
           {order.map((item, itemIndex) => (
-            <WorkoutItem key={item.id} item={item} index={itemIndex} muscles={muscles} />
+            <WorkoutItem key={item.id} item={item} index={itemIndex} muscles={muscles} description={exerciseDescription(item, library)} />
           ))}
         </ol>
       </SortableContext>
@@ -814,7 +867,7 @@ function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) 
           <div className="flex items-center gap-1 rounded-xl bg-card px-1 py-2 shadow-[0_8px_24px_rgba(28,25,21,0.16)]">
             <GripIcon />
             <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{order.findIndex((item) => item.id === active.id) + 1}</span>
-            <ExerciseLabel item={active} />
+            <ExerciseLabel item={active} description={exerciseDescription(active, library)} />
           </div>
         ) : null}
       </DragOverlay>
@@ -823,7 +876,7 @@ function ExerciseList({ items, muscles }: { items: Item[]; muscles: Muscle[] }) 
   );
 }
 
-function WorkoutItem({ item, index, muscles }: { item: Item; index: number; muscles: Muscle[] }) {
+function WorkoutItem({ item, index, muscles, description }: { item: Item; index: number; muscles: Muscle[]; description: string }) {
   const updateItem = useMutation(api.trainings.updateItem);
   const removeItem = useMutation(api.trainings.removeItem);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
@@ -985,7 +1038,7 @@ function WorkoutItem({ item, index, muscles }: { item: Item; index: number; musc
             <GripIcon />
           </button>
           <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{index + 1}</span>
-          <ExerciseLabel item={item} />
+          <ExerciseLabel item={item} description={description} />
           <div ref={deleteRef} className="flex shrink-0 items-center gap-1.5">
             {confirm ? <span className="text-sm text-clay">Usunąć?</span> : null}
             <button

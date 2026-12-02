@@ -350,7 +350,7 @@ function HistoryList({
     <div className="flex flex-col gap-4 pb-2">
       {error ? <p className="text-sm text-clay">{error}</p> : null}
       {sessions.map((session) => {
-        const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", format: undefined, items: session.items }]).filter(
+        const groups = (session.blocks.length > 0 ? session.blocks : [{ id: session.id, sets: "", format: undefined, workSec: undefined, restSec: undefined, prepareSec: undefined, items: session.items }]).filter(
           (group) => group.items.length > 0 || group.sets.trim() !== "" || Boolean(group.format),
         );
         const empty = groups.every((group) => group.items.length === 0);
@@ -382,15 +382,15 @@ function HistoryList({
               <p className="text-sm text-muted">Brak ćwiczeń.</p>
             ) : (
               <div className="flex flex-col gap-4">
-                {groups.map((group) => (
+                {groups.map((group) => {
+                  const timing = blockTiming(group.format, group);
+                  return (
                   <div key={group.id}>
                     {group.sets || group.format ? (
                       <p className="text-xs font-medium uppercase tracking-[0.14em] text-gold">
                         {group.sets ? `${group.sets} ` : ""}
                         {blockKindLabel(group.sets, group.format)}
-                        {blockTiming(group.format) ? (
-                          <span className="normal-case tracking-normal"> · {blockTiming(group.format)}</span>
-                        ) : null}
+                        {timing ? <span className="normal-case tracking-normal"> · {timing}</span> : null}
                       </p>
                     ) : null}
                     <div className={group.sets ? "mt-2" : undefined}>
@@ -420,7 +420,8 @@ function HistoryList({
                       ))}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </article>

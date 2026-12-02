@@ -75,6 +75,98 @@ body {
   transition-delay: 160ms;
 }
 
+@keyframes timer-pop {
+  from {
+    transform: scale(1.045);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes timer-phase {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes timer-ring {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.timer-pop {
+  animation: timer-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.timer-phase {
+  animation: timer-phase 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.timer-ring-pulse {
+  animation: timer-ring 1s ease-in-out infinite;
+}
+
+.timer-transport {
+  transition:
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms ease,
+    transform 160ms ease;
+}
+
+@keyframes timer-transport-mark {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.timer-transport-mark {
+  animation: timer-transport-mark 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes timer-pause-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes timer-pause-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(228, 201, 138, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(228, 201, 138, 0);
+  }
+}
+
+.timer-pause-label {
+  animation:
+    timer-pause-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    timer-pause-glow 1.8s ease-in-out 360ms infinite;
+}
+
 @keyframes tab-fade {
   from {
     opacity: 0;
@@ -91,6 +183,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .tab-fade {
     animation: none;
+  }
+
+  .timer-pop,
+  .timer-phase,
+  .timer-ring-pulse,
+  .timer-transport-mark,
+  .timer-pause-label {
+    animation: none !important;
+  }
+
+  .timer-transport {
+    transition: none;
   }
 
   .group-panel,

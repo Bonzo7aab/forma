@@ -88,6 +88,9 @@ export default defineSchema({
     sessionId: v.id("trainingSessions"),
     sets: v.string(),
     format: v.optional(v.string()),
+    workSec: v.optional(v.number()),
+    restSec: v.optional(v.number()),
+    prepareSec: v.optional(v.number()),
     sortOrder: v.number(),
   }).index("by_session", ["sessionId"]),
   trainingItems: defineTable({

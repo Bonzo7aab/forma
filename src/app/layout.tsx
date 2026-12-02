@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import { Suspense } from "react";
 import { RegisterServiceWorker } from "@/components/register-sw";
+import { TimerNavProvider } from "@/components/timer-nav";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { siteOrigin } from "@/lib/site";
 import "./globals.css";
@@ -42,7 +43,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         <RegisterServiceWorker />
         <Suspense fallback={<div className="min-h-screen bg-paper" />}>
-          <ConvexAuthNextjsServerProvider>{children}</ConvexAuthNextjsServerProvider>
+          <ConvexAuthNextjsServerProvider>
+            <TimerNavProvider>{children}</TimerNavProvider>
+          </ConvexAuthNextjsServerProvider>
         </Suspense>
       </body>
     </html>

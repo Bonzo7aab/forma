@@ -102,10 +102,34 @@ async function blocksFor(ctx: ReadCtx, sessionId: Id<"trainingSessions">) {
   return blocks.sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
+function timingFields(block: { workSec?: number; restSec?: number; prepareSec?: number }) {
+  return {
+    ...(block.workSec !== undefined ? { workSec: block.workSec } : {}),
+    ...(block.restSec !== undefined ? { restSec: block.restSec } : {}),
+    ...(block.prepareSec !== undefined ? { prepareSec: block.prepareSec } : {}),
+  };
+}
+
+function secondsField(value: number | null, max: number, label: string) {
+  if (value === null) return undefined;
+  if (!Number.isInteger(value) || value < 0 || value > max) {
+    throw new ConvexError(`${label} musi być liczbą od 0 do ${max}.`);
+  }
+  return value;
+}
+
 function groupedBlocks<
   T extends { _id: Id<"trainingItems">; blockId?: Id<"trainingBlocks">; sortOrder: number; name: string },
 >(
-  blocks: { _id: Id<"trainingBlocks">; sets: string; sortOrder: number; format?: string }[],
+  blocks: {
+    _id: Id<"trainingBlocks">;
+    sets: string;
+    sortOrder: number;
+    format?: string;
+    workSec?: number;
+    restSec?: number;
+    prepareSec?: number;
+  }[],
   items: T[],
 ) {
   const used = new Set<string>();
@@ -290,6 +314,7 @@ export const board = query({
             id: block._id,
             sets: block.sets,
             ...(block.format ? { format: block.format } : {}),
+            ...timingFields(block),
             items: rows.map(lineSummary),
           })),
           items: items.map(lineSummary),
@@ -331,6 +356,7 @@ export const sessionDetail = query({
         id: block._id,
         sets: block.sets,
         ...(block.format ? { format: block.format } : {}),
+        ...timingFields(block),
         sortOrder: block.sortOrder,
         items: rows.map(presentItem),
       })),
@@ -477,6 +503,30 @@ export const setBlockSets = mutation({
   },
 });
 
+export const setBlockTiming = mutation({
+  args: {
+    blockId: v.id("trainingBlocks"),
+    sets: v.string(),
+    format: v.union(v.string(), v.null()),
+    workSec: v.union(v.number(), v.null()),
+    restSec: v.union(v.number(), v.null()),
+    prepareSec: v.union(v.number(), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const block = await requireBlock(ctx, args.blockId);
+    await ctx.db.patch("trainingBlocks", block._id, {
+      sets: optionalText(args.sets, 24, "Serie"),
+      format: args.format === null ? undefined : blockFormat(args.format),
+      workSec: secondsField(args.workSec, 3599, "Praca"),
+      restSec: secondsField(args.restSec, 3599, "Przerwa"),
+      prepareSec: secondsField(args.prepareSec, 120, "Przygotowanie"),
+    });
+    return null;
+  },
+});
+
 export const removeBlock = mutation({
   args: { blockId: v.id("trainingBlocks") },
   returns: v.null(),
@@ -574,6 +624,7 @@ export const copyIntoSession = mutation({
         sessionId: target._id,
         sets: block.sets,
         ...(block.format ? { format: block.format } : {}),
+        ...timingFields(block),
         sortOrder: blockOrder,
       });
       blockOrder += 1;

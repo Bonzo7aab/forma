@@ -66,6 +66,9 @@ export const trainingBlockSummary = v.object({
   id: v.id("trainingBlocks"),
   sets: v.string(),
   format: v.optional(v.string()),
+  workSec: v.optional(v.number()),
+  restSec: v.optional(v.number()),
+  prepareSec: v.optional(v.number()),
   items: v.array(trainingLineSummary),
 });
 
@@ -100,6 +103,9 @@ export const trainingBlockDetail = v.object({
   id: v.id("trainingBlocks"),
   sets: v.string(),
   format: v.optional(v.string()),
+  workSec: v.optional(v.number()),
+  restSec: v.optional(v.number()),
+  prepareSec: v.optional(v.number()),
   sortOrder: v.number(),
   items: v.array(trainingItemView),
 });
