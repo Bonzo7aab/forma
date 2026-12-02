@@ -1,9 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { useMutation } from "convex/react";
-import type { Id } from "@convex/_generated/dataModel";
-import { api } from "@convex/_generated/api";
+import { TrainingSyncStatus, useTrainingActions, useTrainingBoard } from "@/components/training-offline";
 import {
   WorkoutPlan,
   exerciseTotal,
@@ -12,7 +10,6 @@ import {
   blockKindLabel,
   blockTiming,
   useAddTraining,
-  useTrainingBoard,
   weekdayFromInput,
   weekdayLabel,
   weekdays,
@@ -21,12 +18,20 @@ import { Button, Drawer, Field, FormSheet, Loader, Panel, SelectField, TextField
 import { errorText } from "@/lib/format";
 
 export function TrainingsEditor() {
-  const { board, muscles, library, ready } = useTrainingBoard();
+  const { board, muscles, library, ready, offlineEmpty } = useTrainingBoard();
 
-  if (!ready || board === undefined) {
+  if (offlineEmpty) {
+    return <p className="px-4 text-sm text-muted sm:px-0">Brak zapisanych treningów. Połącz się, żeby je pobrać.</p>;
+  }
+  if (!ready || board === null) {
     return <Loader label="Ładowanie treningów" />;
   }
-  return <TrainingDays board={board} muscles={muscles} library={library} />;
+  return (
+    <div className="flex flex-col gap-4">
+      <TrainingSyncStatus />
+      <TrainingDays board={board} muscles={muscles} library={library} />
+    </div>
+  );
 }
 
 function TrainingDays({
@@ -53,7 +58,7 @@ function TrainingDays({
 }
 
 function AddDay({ taken }: { taken: number[] }) {
-  const createSlot = useMutation(api.trainings.createSlot);
+  const { createSlot } = useTrainingActions();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -141,15 +146,12 @@ function SlotSection({
   muscles: ReturnType<typeof useTrainingBoard>["muscles"];
   library: ReturnType<typeof useTrainingBoard>["library"];
 }) {
-  const updateSlot = useMutation(api.trainings.updateSlot);
-  const removeSlot = useMutation(api.trainings.removeSlot);
+  const { updateSlot, removeSlot, copyIntoSession, copyItemIntoSession } = useTrainingActions();
   const { add, pending: adding, error: addError } = useAddTraining(slot);
   const [editing, setEditing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [historySessionId, setHistorySessionId] = useState<Id<"trainingSessions"> | null>(null);
-  const [composer, setComposer] = useState<{ sessionId: Id<"trainingSessions">; token: number } | null>(null);
-  const copyInto = useMutation(api.trainings.copyIntoSession);
-  const copyItem = useMutation(api.trainings.copyItemIntoSession);
+  const [historySessionId, setHistorySessionId] = useState<string | null>(null);
+  const [composer, setComposer] = useState<{ sessionId: string; token: number } | null>(null);
   const [copying, setCopying] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -179,12 +181,12 @@ function SlotSection({
     }
   }
 
-  async function onCopyTraining(sourceSessionId: Id<"trainingSessions">) {
+  async function onCopyTraining(sourceSessionId: string) {
     if (!plan) return;
     setCopying(sourceSessionId);
     setCopyError(null);
     try {
-      await copyInto({ sourceSessionId, targetSessionId: plan.id });
+      copyIntoSession({ sourceSessionId, targetSessionId: plan.id });
       setHistoryOpen(false);
       setHistorySessionId(null);
     } catch (cause) {
@@ -194,12 +196,12 @@ function SlotSection({
     }
   }
 
-  async function onCopyItem(itemId: Id<"trainingItems">) {
+  async function onCopyItem(itemId: string) {
     if (!plan) return;
     setCopying(itemId);
     setCopyError(null);
     try {
-      await copyItem({ itemId, targetSessionId: plan.id });
+      copyItemIntoSession({ itemId, targetSessionId: plan.id });
       setCopiedId(itemId);
       window.setTimeout(() => {
         setCopiedId((current) => (current === itemId ? null : current));
@@ -339,9 +341,9 @@ function HistoryList({
   copying: string | null;
   copiedId: string | null;
   error: string | null;
-  onOpen: (sessionId: Id<"trainingSessions">) => void;
-  onCopyTraining?: (sessionId: Id<"trainingSessions">) => void;
-  onCopyItem?: (itemId: Id<"trainingItems">) => void;
+  onOpen: (sessionId: string) => void;
+  onCopyTraining?: (sessionId: string) => void;
+  onCopyItem?: (itemId: string) => void;
 }) {
   if (sessions.length === 0) {
     return <p className="text-sm text-muted">Brak starszych treningów.</p>;

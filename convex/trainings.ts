@@ -836,3 +836,452 @@ export const reorderItem = mutation({
     return null;
   },
 });
+
+const offlineItem = v.object({
+  clientId: v.string(),
+  name: v.string(),
+  muscle: muscleValue,
+  sets: v.string(),
+  reps: v.string(),
+  note: v.string(),
+  exampleExerciseId: v.optional(v.string()),
+});
+
+const offlineBlock = v.object({
+  clientId: v.string(),
+  sets: v.string(),
+  format: v.optional(v.string()),
+  workSec: v.optional(v.number()),
+  restSec: v.optional(v.number()),
+  prepareSec: v.optional(v.number()),
+  items: v.array(offlineItem),
+});
+
+const offlineOp = v.union(
+  v.object({ kind: v.literal("createSlot"), clientId: v.string(), weekday: weekdayValue, time: v.string(), note: v.string() }),
+  v.object({
+    kind: v.literal("updateSlot"),
+    clientId: v.string(),
+    slotId: v.string(),
+    weekday: weekdayValue,
+    time: v.string(),
+    note: v.string(),
+  }),
+  v.object({ kind: v.literal("removeSlot"), clientId: v.string(), slotId: v.string() }),
+  v.object({
+    kind: v.literal("createSession"),
+    clientId: v.string(),
+    blockClientId: v.string(),
+    slotId: v.string(),
+    trainedAt: v.number(),
+    note: v.string(),
+  }),
+  v.object({ kind: v.literal("createBlock"), clientId: v.string(), sessionId: v.string(), format: v.optional(v.string()) }),
+  v.object({ kind: v.literal("setBlockSets"), clientId: v.string(), blockId: v.string(), sets: v.string() }),
+  v.object({
+    kind: v.literal("setBlockTiming"),
+    clientId: v.string(),
+    blockId: v.string(),
+    sets: v.string(),
+    format: v.union(v.string(), v.null()),
+    workSec: v.union(v.number(), v.null()),
+    restSec: v.union(v.number(), v.null()),
+    prepareSec: v.union(v.number(), v.null()),
+  }),
+  v.object({ kind: v.literal("removeBlock"), clientId: v.string(), blockId: v.string() }),
+  v.object({
+    kind: v.literal("createItem"),
+    clientId: v.string(),
+    sessionId: v.string(),
+    blockId: v.string(),
+    name: v.string(),
+    muscle: muscleValue,
+    sets: v.string(),
+    reps: v.string(),
+    note: v.string(),
+  }),
+  v.object({
+    kind: v.literal("updateItem"),
+    clientId: v.string(),
+    itemId: v.string(),
+    name: v.string(),
+    muscle: muscleValue,
+    sets: v.string(),
+    reps: v.string(),
+    note: v.string(),
+  }),
+  v.object({ kind: v.literal("removeItem"), clientId: v.string(), itemId: v.string() }),
+  v.object({ kind: v.literal("reorderItem"), clientId: v.string(), itemId: v.string(), toIndex: v.number() }),
+  v.object({
+    kind: v.literal("copyIntoSession"),
+    clientId: v.string(),
+    sourceSessionId: v.string(),
+    targetSessionId: v.string(),
+    replaceEmpty: v.boolean(),
+    blocks: v.array(offlineBlock),
+  }),
+  v.object({
+    kind: v.literal("copyItemIntoSession"),
+    clientId: v.string(),
+    sourceSessionId: v.string(),
+    targetSessionId: v.string(),
+    blockId: v.string(),
+    name: v.string(),
+    muscle: muscleValue,
+    sets: v.string(),
+    reps: v.string(),
+    note: v.string(),
+    exampleExerciseId: v.optional(v.string()),
+  }),
+);
+
+export const pushOffline = mutation({
+  args: { ops: v.array(offlineOp) },
+  returns: v.object({
+    applied: v.array(v.object({ clientId: v.string(), serverId: v.optional(v.string()) })),
+    failed: v.optional(v.object({ clientId: v.string(), message: v.string() })),
+  }),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const ids = new Map<string, string>();
+    const applied: { clientId: string; serverId?: string }[] = [];
+    for (const op of args.ops) {
+      try {
+        await applyOfflineOp(ctx, ids, applied, op);
+      } catch (error) {
+        const message = offlineFailure(error);
+        if (message === null) throw error;
+        return { applied, failed: { clientId: op.clientId, message } };
+      }
+    }
+    return { applied };
+  },
+});
+
+function offlineFailure(error: unknown) {
+  if (!(error instanceof ConvexError)) return null;
+  const message = typeof error.data === "string" ? error.data : "Nie udało się zapisać zmian.";
+  if (message.startsWith("Nie udało się usunąć")) return null;
+  return message;
+}
+
+function resolveOfflineId<TableName extends "trainingSlots" | "trainingSessions" | "trainingBlocks" | "trainingItems" | "exampleExercises">(
+  ctx: MutationCtx,
+  table: TableName,
+  ids: Map<string, string>,
+  ref: string,
+) {
+  const value = ids.get(ref) ?? ref;
+  if (value.startsWith("local:")) {
+    throw new ConvexError("Nie znaleziono powiązanego zapisu.");
+  }
+  const id = ctx.db.normalizeId(table, value);
+  if (id === null) throw new ConvexError("Nie znaleziono powiązanego zapisu.");
+  return id;
+}
+
+async function applyOfflineOp(
+  ctx: MutationCtx,
+  ids: Map<string, string>,
+  applied: { clientId: string; serverId?: string }[],
+  op: {
+    kind: string;
+    clientId: string;
+    weekday?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    time?: string;
+    note?: string;
+    slotId?: string;
+    blockClientId?: string;
+    sessionId?: string;
+    trainedAt?: number;
+    format?: string | null;
+    blockId?: string;
+    sets?: string;
+    workSec?: number | null;
+    restSec?: number | null;
+    prepareSec?: number | null;
+    name?: string;
+    muscle?: MuscleId;
+    reps?: string;
+    itemId?: string;
+    toIndex?: number;
+    sourceSessionId?: string;
+    targetSessionId?: string;
+    replaceEmpty?: boolean;
+    blocks?: {
+      clientId: string;
+      sets: string;
+      format?: string;
+      workSec?: number;
+      restSec?: number;
+      prepareSec?: number;
+      items: {
+        clientId: string;
+        name: string;
+        muscle: MuscleId;
+        sets: string;
+        reps: string;
+        note: string;
+        exampleExerciseId?: string;
+      }[];
+    }[];
+    exampleExerciseId?: string;
+  },
+) {
+  switch (op.kind) {
+    case "createSlot": {
+      const time = clock(op.time ?? "");
+      const weekday = op.weekday;
+      if (weekday === undefined) throw new ConvexError("Wybierz dzień tygodnia.");
+      await assertSlotFree(ctx, weekday, time);
+      const slotId = await ctx.db.insert("trainingSlots", {
+        weekday,
+        time,
+        note: optionalText(op.note ?? "", 120, "Notatka"),
+      });
+      ids.set(op.clientId, slotId);
+      applied.push({ clientId: op.clientId, serverId: slotId });
+      return;
+    }
+    case "updateSlot": {
+      const slotId = resolveOfflineId(ctx, "trainingSlots", ids, op.slotId ?? "");
+      const slot = await requireSlot(ctx, slotId);
+      const time = clock(op.time ?? "");
+      const weekday = op.weekday;
+      if (weekday === undefined) throw new ConvexError("Wybierz dzień tygodnia.");
+      await assertSlotFree(ctx, weekday, time, slot._id);
+      await ctx.db.patch("trainingSlots", slot._id, {
+        weekday,
+        time,
+        note: optionalText(op.note ?? "", 120, "Notatka"),
+      });
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "removeSlot": {
+      const slotId = resolveOfflineId(ctx, "trainingSlots", ids, op.slotId ?? "");
+      const slot = await requireSlot(ctx, slotId);
+      for (let round = 0; round < 20; round += 1) {
+        const sessions = await ctx.db
+          .query("trainingSessions")
+          .withIndex("by_slot_and_date", (q) => q.eq("slotId", slot._id))
+          .take(20);
+        if (sessions.length === 0) break;
+        for (const session of sessions) await deleteSession(ctx, session._id);
+        if (sessions.length < 20) break;
+      }
+      const remaining = await ctx.db
+        .query("trainingSessions")
+        .withIndex("by_slot_and_date", (q) => q.eq("slotId", slot._id))
+        .take(1);
+      if (remaining.length > 0) throw new ConvexError("Nie udało się usunąć wszystkich dat tej godziny.");
+      await ctx.db.delete("trainingSlots", slot._id);
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "createSession": {
+      const slotId = resolveOfflineId(ctx, "trainingSlots", ids, op.slotId ?? "");
+      await requireSlot(ctx, slotId);
+      const trainedAt = trainedAtValue(op.trainedAt ?? Number.NaN);
+      await assertDateFree(ctx, slotId, trainedAt);
+      const sessionId = await ctx.db.insert("trainingSessions", {
+        slotId,
+        trainedAt,
+        note: optionalText(op.note ?? "", 280, "Notatka"),
+        sets: "",
+      });
+      const blockId = await ctx.db.insert("trainingBlocks", { sessionId, sets: "", sortOrder: 0 });
+      ids.set(op.clientId, sessionId);
+      if (op.blockClientId) ids.set(op.blockClientId, blockId);
+      applied.push({ clientId: op.clientId, serverId: sessionId });
+      if (op.blockClientId) applied.push({ clientId: op.blockClientId, serverId: blockId });
+      return;
+    }
+    case "createBlock": {
+      const sessionId = resolveOfflineId(ctx, "trainingSessions", ids, op.sessionId ?? "");
+      await requireSession(ctx, sessionId);
+      const blocks = await blocksFor(ctx, sessionId);
+      const sortOrder = blocks.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
+      const format = blockFormat(op.format ?? undefined);
+      const blockId = await ctx.db.insert("trainingBlocks", {
+        sessionId,
+        sets: presetSets(format),
+        ...(format ? { format } : {}),
+        sortOrder,
+      });
+      ids.set(op.clientId, blockId);
+      applied.push({ clientId: op.clientId, serverId: blockId });
+      return;
+    }
+    case "setBlockSets": {
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      const block = await requireBlock(ctx, blockId);
+      await ctx.db.patch("trainingBlocks", block._id, { sets: optionalText(op.sets ?? "", 24, "Serie") });
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "setBlockTiming": {
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      const block = await requireBlock(ctx, blockId);
+      await ctx.db.patch("trainingBlocks", block._id, {
+        sets: optionalText(op.sets ?? "", 24, "Serie"),
+        format: op.format === null || op.format === undefined ? undefined : blockFormat(op.format),
+        workSec: secondsField(op.workSec ?? null, 3599, "Praca"),
+        restSec: secondsField(op.restSec ?? null, 3599, "Przerwa"),
+        prepareSec: secondsField(op.prepareSec ?? null, 120, "Przygotowanie"),
+      });
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "removeBlock": {
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      await requireBlock(ctx, blockId);
+      await deleteBlock(ctx, blockId);
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "createItem": {
+      const sessionId = resolveOfflineId(ctx, "trainingSessions", ids, op.sessionId ?? "");
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      await requireSession(ctx, sessionId);
+      await blockOnSession(ctx, sessionId, blockId);
+      const itemId = await ctx.db.insert("trainingItems", {
+        sessionId,
+        blockId,
+        name: requiredText(op.name ?? "", 2, 80, "Nazwa ćwiczenia"),
+        muscle: op.muscle ?? "caleCialo",
+        sets: optionalText(op.sets ?? "", 24, "Serie"),
+        reps: optionalText(op.reps ?? "", 40, "Powtórzenia"),
+        note: optionalText(op.note ?? "", 280, "Notatka"),
+        sortOrder: await nextSortOrder(ctx, blockId),
+      });
+      ids.set(op.clientId, itemId);
+      applied.push({ clientId: op.clientId, serverId: itemId });
+      return;
+    }
+    case "updateItem": {
+      const itemId = resolveOfflineId(ctx, "trainingItems", ids, op.itemId ?? "");
+      const item = await ctx.db.get("trainingItems", itemId);
+      if (item === null) throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+      await ctx.db.patch("trainingItems", item._id, {
+        name: requiredText(op.name ?? "", 2, 80, "Nazwa ćwiczenia"),
+        muscle: op.muscle ?? item.muscle,
+        sets: optionalText(op.sets ?? "", 24, "Serie"),
+        reps: optionalText(op.reps ?? "", 40, "Powtórzenia"),
+        note: optionalText(op.note ?? "", 280, "Notatka"),
+      });
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "removeItem": {
+      const itemId = resolveOfflineId(ctx, "trainingItems", ids, op.itemId ?? "");
+      const item = await ctx.db.get("trainingItems", itemId);
+      if (item === null) throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+      await ctx.db.delete("trainingItems", item._id);
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "reorderItem": {
+      const itemId = resolveOfflineId(ctx, "trainingItems", ids, op.itemId ?? "");
+      const item = await ctx.db.get("trainingItems", itemId);
+      if (item === null) throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+      if (item.blockId === undefined) throw new ConvexError("To ćwiczenie nie jest w pakiecie.");
+      const items = await itemsForBlock(ctx, item.blockId);
+      const index = items.findIndex((row) => row._id === item._id);
+      if (index >= 0) {
+        const next = items.slice();
+        const [moved] = next.splice(index, 1);
+        const target = Math.max(0, Math.min(Math.trunc(op.toIndex ?? index), next.length));
+        if (moved) next.splice(target, 0, moved);
+        for (let position = 0; position < next.length; position += 1) {
+          if (next[position].sortOrder !== position) {
+            await ctx.db.patch("trainingItems", next[position]._id, { sortOrder: position });
+          }
+        }
+      }
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "copyIntoSession": {
+      const targetId = resolveOfflineId(ctx, "trainingSessions", ids, op.targetSessionId ?? "");
+      await requireSession(ctx, targetId);
+      if (op.replaceEmpty) {
+        const existing = await itemsFor(ctx, targetId);
+        if (existing.length > 0) throw new ConvexError("Ten trening ma już ćwiczenia.");
+        for (const block of await blocksFor(ctx, targetId)) await deleteBlock(ctx, block._id);
+      }
+      const kept = op.replaceEmpty ? [] : await blocksFor(ctx, targetId);
+      let sortOrder = kept.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
+      for (const block of op.blocks ?? []) {
+        const format = block.format ? blockFormat(block.format) : undefined;
+        const blockId = await ctx.db.insert("trainingBlocks", {
+          sessionId: targetId,
+          sets: optionalText(block.sets, 24, "Serie"),
+          ...(format ? { format } : {}),
+          ...(block.workSec !== undefined ? { workSec: secondsField(block.workSec, 3599, "Praca") } : {}),
+          ...(block.restSec !== undefined ? { restSec: secondsField(block.restSec, 3599, "Przerwa") } : {}),
+          ...(block.prepareSec !== undefined ? { prepareSec: secondsField(block.prepareSec, 120, "Przygotowanie") } : {}),
+          sortOrder,
+        });
+        sortOrder += 1;
+        ids.set(block.clientId, blockId);
+        applied.push({ clientId: block.clientId, serverId: blockId });
+        for (let index = 0; index < block.items.length; index += 1) {
+          const item = block.items[index];
+          const exampleExerciseId = await optionalExample(ctx, ids, item.exampleExerciseId);
+          const itemId = await ctx.db.insert("trainingItems", {
+            sessionId: targetId,
+            blockId,
+            name: requiredText(item.name, 2, 80, "Nazwa ćwiczenia"),
+            muscle: item.muscle,
+            sets: optionalText(item.sets, 24, "Serie"),
+            reps: optionalText(item.reps, 40, "Powtórzenia"),
+            note: optionalText(item.note, 280, "Notatka"),
+            sortOrder: index,
+            ...(exampleExerciseId ? { exampleExerciseId } : {}),
+          });
+          ids.set(item.clientId, itemId);
+          applied.push({ clientId: item.clientId, serverId: itemId });
+        }
+      }
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "copyItemIntoSession": {
+      const targetId = resolveOfflineId(ctx, "trainingSessions", ids, op.targetSessionId ?? "");
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      if ((ids.get(op.sourceSessionId ?? "") ?? op.sourceSessionId) === targetId) {
+        throw new ConvexError("To ćwiczenie jest już w bieżącym treningu.");
+      }
+      await requireSession(ctx, targetId);
+      await blockOnSession(ctx, targetId, blockId);
+      const exampleExerciseId = await optionalExample(ctx, ids, op.exampleExerciseId);
+      const itemId = await ctx.db.insert("trainingItems", {
+        sessionId: targetId,
+        blockId,
+        name: requiredText(op.name ?? "", 2, 80, "Nazwa ćwiczenia"),
+        muscle: op.muscle ?? "caleCialo",
+        sets: optionalText(op.sets ?? "", 24, "Serie"),
+        reps: optionalText(op.reps ?? "", 40, "Powtórzenia"),
+        note: optionalText(op.note ?? "", 280, "Notatka"),
+        sortOrder: await nextSortOrder(ctx, blockId),
+        ...(exampleExerciseId ? { exampleExerciseId } : {}),
+      });
+      ids.set(op.clientId, itemId);
+      applied.push({ clientId: op.clientId, serverId: itemId });
+      return;
+    }
+    default:
+      throw new ConvexError("Nieznana zmiana treningu.");
+  }
+}
+
+async function optionalExample(ctx: MutationCtx, ids: Map<string, string>, ref: string | undefined) {
+  if (!ref) return undefined;
+  const value = ids.get(ref) ?? ref;
+  if (value.startsWith("local:")) return undefined;
+  const id = ctx.db.normalizeId("exampleExercises", value);
+  if (id === null) return undefined;
+  const example = await ctx.db.get("exampleExercises", id);
+  return example ? id : undefined;
+}

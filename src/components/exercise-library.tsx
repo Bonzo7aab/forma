@@ -2,15 +2,16 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
+import type { ExampleExercise, MuscleOption } from "@/lib/training-model";
+import { useTrainingBoard, useTrainingOffline } from "@/components/training-offline";
 import { Button, Drawer, Field, Loader, Panel, SelectField, TextArea, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 
-type Muscle = FunctionReturnType<typeof api.exampleExercises.muscles>[number];
-type Example = FunctionReturnType<typeof api.exampleExercises.list>[number];
+type Muscle = MuscleOption;
+type Example = ExampleExercise;
 
 function muscleFromInput(muscles: Muscle[], value: string) {
   const match = muscles.find((muscle) => muscle.id === value);
@@ -30,8 +31,12 @@ function equipmentFromInput(value: string): Example["equipment"] {
 }
 
 export function ExerciseLibrary() {
-  const muscles = useQuery(api.exampleExercises.muscles);
-  const exercises = useQuery(api.exampleExercises.list);
+  const liveMuscles = useQuery(api.exampleExercises.muscles);
+  const liveExercises = useQuery(api.exampleExercises.list);
+  const { muscles: cachedMuscles, library: cachedExercises } = useTrainingBoard();
+  const { canSync, hydrated } = useTrainingOffline();
+  const muscles = liveMuscles ?? (hydrated ? cachedMuscles : undefined);
+  const exercises = liveExercises ?? (hydrated ? cachedExercises : undefined);
   const loadExamples = useMutation(api.exampleExercises.loadExamples);
   const ensureCatalog = useMutation(api.exampleExercises.ensureCatalog);
   const [muscleFilter, setMuscleFilter] = useState<string>("all");
@@ -42,12 +47,16 @@ export function ExerciseLibrary() {
   const ensured = useRef(false);
 
   useEffect(() => {
-    if (exercises === undefined || ensured.current) return;
+    if (!canSync || exercises === undefined || ensured.current) return;
     ensured.current = true;
     void ensureCatalog({}).catch((cause) => setError(errorText(cause)));
-  }, [exercises, ensureCatalog]);
+  }, [canSync, exercises, ensureCatalog]);
 
   async function onLoad() {
+    if (!canSync) {
+      setError("Potrzebne połączenie.");
+      return;
+    }
     setLoadingExamples(true);
     setError(null);
     setStatus(null);
@@ -78,7 +87,7 @@ export function ExerciseLibrary() {
             Biblioteka jest tylko w panelu. Usunięcie przykładu nie kasuje ćwiczeń już wpisanych do treningu.
           </p>
         </div>
-        <NewExerciseButton muscles={muscles ?? []} onCreated={() => setStatus("Dodano ćwiczenie.")} />
+        <NewExerciseButton muscles={muscles ?? []} canSync={canSync} onCreated={() => setStatus("Dodano ćwiczenie.")} />
       </div>
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
       {status ? <p className="mt-3 text-sm text-muted">{status}</p> : null}
@@ -117,7 +126,7 @@ export function ExerciseLibrary() {
             ) : (
               <ul className="mt-4 flex flex-col gap-3">
                 {visible.map((exercise) => (
-                  <LibraryRow key={exercise.id} exercise={exercise} muscles={muscles} />
+                  <LibraryRow key={exercise.id} exercise={exercise} muscles={muscles} canSync={canSync} />
                 ))}
               </ul>
             )}
@@ -127,7 +136,7 @@ export function ExerciseLibrary() {
   );
 }
 
-function NewExerciseButton({ muscles, onCreated }: { muscles: Muscle[]; onCreated: () => void }) {
+function NewExerciseButton({ muscles, canSync, onCreated }: { muscles: Muscle[]; canSync: boolean; onCreated: () => void }) {
   const createExercise = useMutation(api.exampleExercises.create);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -144,6 +153,10 @@ function NewExerciseButton({ muscles, onCreated }: { muscles: Muscle[]; onCreate
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canSync) {
+      setError("Potrzebne połączenie.");
+      return;
+    }
     const form = event.currentTarget;
     const data = new FormData(form);
     setPending(true);
@@ -258,7 +271,7 @@ function FilterChip({
   );
 }
 
-function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[] }) {
+function LibraryRow({ exercise, muscles, canSync }: { exercise: Example; muscles: Muscle[]; canSync: boolean }) {
   const updateExercise = useMutation(api.exampleExercises.update);
   const removeExercise = useMutation(api.exampleExercises.remove);
   const [editing, setEditing] = useState(false);
@@ -268,6 +281,10 @@ function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canSync) {
+      setError("Potrzebne połączenie.");
+      return;
+    }
     const data = new FormData(event.currentTarget);
     setPending(true);
     setError(null);
@@ -334,6 +351,11 @@ function LibraryRow({ exercise, muscles }: { exercise: Example; muscles: Muscle[
               <Button
                 variant="danger"
                 onClick={async () => {
+                  if (!canSync) {
+                    setError("Potrzebne połączenie.");
+                    setConfirm(false);
+                    return;
+                  }
                   setError(null);
                   try {
                     await removeExercise({ exampleExerciseId: exercise.id as Id<"exampleExercises"> });

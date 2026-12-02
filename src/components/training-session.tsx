@@ -5,17 +5,15 @@ import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, 
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useMutation, useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import type { Id } from "@convex/_generated/dataModel";
-import { api } from "@convex/_generated/api";
 import { InfoTip } from "@/components/info-tip";
+import { useSessionDetail, useTrainingActions } from "@/components/training-offline";
 import { IntervalTimer } from "@/components/interval-timer";
 import { useRegisterTimer } from "@/components/timer-nav";
-import { Button, FormSheet, Loader, SelectField, TextField } from "@/components/ui";
+import { Button, FormSheet, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, errorText } from "@/lib/format";
 import { timerTitle, timingDetail, type Timing } from "@/lib/interval";
+import type { ExampleExercise, MuscleId, MuscleOption, TrainingBlock, TrainingItem, TrainingSession, TrainingSlot } from "@/lib/training-model";
 
 export const weekdays = [
   { value: 1, label: "Poniedziałek" },
@@ -28,13 +26,12 @@ export const weekdays = [
 ] as const;
 
 type Weekday = (typeof weekdays)[number]["value"];
-type Muscle = FunctionReturnType<typeof api.exampleExercises.muscles>[number];
-type Example = FunctionReturnType<typeof api.exampleExercises.list>[number];
-type Slot = FunctionReturnType<typeof api.trainings.board>[number];
-type SessionSummary = Slot["sessions"][number];
-type Detail = NonNullable<FunctionReturnType<typeof api.trainings.sessionDetail>>;
-type Block = Detail["blocks"][number];
-type Item = Block["items"][number];
+type Muscle = MuscleOption;
+type Example = ExampleExercise;
+type Slot = TrainingSlot;
+type SessionSummary = TrainingSession;
+type Block = TrainingBlock;
+type Item = TrainingItem;
 
 export function weekdayFromInput(value: string): Weekday {
   const match = weekdays.find((day) => String(day.value) === value);
@@ -148,44 +145,8 @@ export function orderedSessions(slot: Slot) {
   return [...slot.sessions].sort((a, b) => b.trainedAt - a.trainedAt);
 }
 
-export function useTrainingBoard() {
-  const viewer = useQuery(api.currentUser.viewer);
-  const ensureBlocks = useMutation(api.trainings.ensureBlocks);
-  const board = useQuery(api.trainings.board, viewer ? {} : "skip");
-  const muscles = useQuery(api.exampleExercises.muscles, viewer ? {} : "skip");
-  const library = useQuery(api.exampleExercises.list, viewer ? {} : "skip");
-  const [migrated, setMigrated] = useState(false);
-
-  useEffect(() => {
-    if (!viewer) return;
-    let cancelled = false;
-    let timer = 0;
-    const run = () => {
-      ensureBlocks({})
-        .then(() => {
-          if (!cancelled) setMigrated(true);
-        })
-        .catch(() => {
-          if (!cancelled) timer = window.setTimeout(run, 1000);
-        });
-    };
-    run();
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [viewer, ensureBlocks]);
-
-  return {
-    board,
-    muscles: muscles ?? [],
-    library: library ?? [],
-    ready: viewer !== undefined && board !== undefined && muscles !== undefined && library !== undefined && migrated,
-  };
-}
-
 export function useAddTraining(slot: Pick<Slot, "id" | "weekday" | "sessions">) {
-  const createSession = useMutation(api.trainings.createSession);
+  const { createSession } = useTrainingActions();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -219,14 +180,14 @@ export function WorkoutPlan({
   composeToken = 0,
   onHistory,
 }: {
-  sessionId: Id<"trainingSessions">;
+  sessionId: string;
   muscles: Muscle[];
   library: Example[];
   composeToken?: number;
   onHistory?: () => void;
 }) {
-  const detail = useQuery(api.trainings.sessionDetail, { sessionId });
-  const [composer, setComposer] = useState<Id<"trainingBlocks"> | null>(null);
+  const detail = useSessionDetail(sessionId);
+  const [composer, setComposer] = useState<string | null>(null);
   const openedToken = useRef(0);
 
   useEffect(() => {
@@ -235,9 +196,6 @@ export function WorkoutPlan({
     setComposer(detail.blocks[0].id);
   }, [composeToken, detail]);
 
-  if (detail === undefined) {
-    return <Loader label="Ładowanie planu" />;
-  }
   if (detail === null) {
     return <p className="text-sm text-muted">Nie znaleziono tego treningu.</p>;
   }
@@ -304,7 +262,7 @@ function ExercisePackage({
   onHistory,
   onAddBlock,
 }: {
-  sessionId: Id<"trainingSessions">;
+  sessionId: string;
   block: Block;
   timerLabel: string;
   timerOrder: number;
@@ -317,10 +275,7 @@ function ExercisePackage({
   onHistory?: () => void;
   onAddBlock?: boolean;
 }) {
-  const setBlockSets = useMutation(api.trainings.setBlockSets);
-  const setBlockTiming = useMutation(api.trainings.setBlockTiming);
-  const removeBlock = useMutation(api.trainings.removeBlock);
-  const createBlock = useMutation(api.trainings.createBlock);
+  const { setBlockSets, setBlockTiming, removeBlock, createBlock } = useTrainingActions();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -595,13 +550,13 @@ function AddExercise({
   library,
   onClose,
 }: {
-  sessionId: Id<"trainingSessions">;
-  blockId: Id<"trainingBlocks">;
+  sessionId: string;
+  blockId: string;
   muscles: Muscle[];
   library: Example[];
   onClose: () => void;
 }) {
-  const createItem = useMutation(api.trainings.createItem);
+  const { createItem } = useTrainingActions();
   const [name, setName] = useState("");
   const [reps, setReps] = useState("");
   const [muscle, setMuscle] = useState<Muscle["id"] | "">(muscles[0]?.id ?? "");
@@ -644,7 +599,7 @@ function AddExercise({
         sessionId,
         blockId,
         name: trimmed,
-        muscle: muscleFromInput(muscles, entryMuscle),
+        muscle: muscleFromInput(muscles, entryMuscle) as MuscleId,
         sets: "",
         reps,
         note: "",
@@ -814,7 +769,7 @@ function ExerciseLabel({ item, description }: { item: Item; description: string 
 }
 
 function ExerciseList({ items, muscles, library }: { items: Item[]; muscles: Muscle[]; library: Example[] }) {
-  const reorderItem = useMutation(api.trainings.reorderItem);
+  const { reorderItem } = useTrainingActions();
   const [pendingOrder, setPendingOrder] = useState<Item[] | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -839,7 +794,7 @@ function ExerciseList({ items, muscles, library }: { items: Item[]; muscles: Mus
     const next = arrayMove(order, from, to);
     setPendingOrder(next);
     try {
-      await reorderItem({ itemId: dragged.id as Id<"trainingItems">, toIndex: to });
+      reorderItem({ itemId: String(dragged.id), toIndex: to });
     } catch (cause) {
       setPendingOrder(null);
       setError(errorText(cause));
@@ -877,8 +832,7 @@ function ExerciseList({ items, muscles, library }: { items: Item[]; muscles: Mus
 }
 
 function WorkoutItem({ item, index, muscles, description }: { item: Item; index: number; muscles: Muscle[]; description: string }) {
-  const updateItem = useMutation(api.trainings.updateItem);
-  const removeItem = useMutation(api.trainings.removeItem);
+  const { updateItem, removeItem } = useTrainingActions();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
   const [editing, setEditing] = useState(false);
   const [showPart, setShowPart] = useState(false);
@@ -898,7 +852,7 @@ function WorkoutItem({ item, index, muscles, description }: { item: Item; index:
       await updateItem({
         itemId: item.id,
         name: String(data.get("name") ?? ""),
-        muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")),
+        muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")) as MuscleId,
         sets: "",
         reps: String(data.get("reps") ?? ""),
         note: "",

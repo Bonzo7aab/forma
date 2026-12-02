@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { ExerciseLibrary } from "@/components/exercise-library";
 import { Header } from "@/components/header";
+import { TrainingOfflineProvider } from "@/components/training-offline";
 import { TrainingsEditor } from "@/components/trainings-editor";
 import { cn } from "@/lib/cn";
 
@@ -16,6 +17,14 @@ const tabs = [
 ] as const;
 
 export function TrainingStudio() {
+  return (
+    <TrainingOfflineProvider>
+      <TrainingStudioBody />
+    </TrainingOfflineProvider>
+  );
+}
+
+function TrainingStudioBody() {
   const viewer = useQuery(api.currentUser.viewer);
   const [tab, setTab] = useState<Tab>("treningi");
   const [fadeTabs, setFadeTabs] = useState(false);

@@ -6,7 +6,13 @@ export function RegisterServiceWorker() {
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    navigator.serviceWorker.register("/sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => {
+        if (!window.location.pathname.startsWith("/admin/trening")) return;
+        return fetch(window.location.href);
+      })
+      .catch(() => {});
   }, []);
 
   return null;

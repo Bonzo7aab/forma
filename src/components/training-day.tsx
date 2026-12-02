@@ -2,13 +2,33 @@
 
 import Link from "next/link";
 import { Header } from "@/components/header";
-import { WorkoutPlan, planSession, useTrainingBoard, weekdayLabel } from "@/components/training-session";
+import { TrainingOfflineProvider, TrainingSyncStatus, useTrainingBoard } from "@/components/training-offline";
+import { WorkoutPlan, planSession, weekdayLabel } from "@/components/training-session";
 import { Loader, Panel } from "@/components/ui";
 
 export function TrainingDay({ slotId }: { slotId: string }) {
-  const { board, muscles, library, ready } = useTrainingBoard();
+  return (
+    <TrainingOfflineProvider>
+      <TrainingDayContent slotId={slotId} />
+    </TrainingOfflineProvider>
+  );
+}
 
-  if (!ready || board === undefined) {
+function TrainingDayContent({ slotId }: { slotId: string }) {
+  const { board, muscles, library, ready, offlineEmpty } = useTrainingBoard();
+
+  if (offlineEmpty) {
+    return (
+      <div className="min-h-screen">
+        <Header />
+        <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+          <p className="text-sm text-muted">Brak zapisanych treningów. Połącz się, żeby je pobrać.</p>
+        </main>
+      </div>
+    );
+  }
+
+  if (!ready || board === null) {
     return (
       <div className="min-h-screen">
         <Header />
@@ -56,6 +76,9 @@ function DaySessions({
         <div>
           <BackLink />
           <h1 className="mt-4 font-serif text-4xl tracking-tight">{heading}</h1>
+          <div className="mt-3">
+            <TrainingSyncStatus />
+          </div>
           {slot.note ? <p className="mt-2 text-sm text-muted">{slot.note}</p> : null}
         </div>
         {plan ? (
