@@ -352,12 +352,27 @@ function ResultsEditor({ overview }: { overview: Overview }) {
               </table>
             </div>
           )}
-          <div className="sticky bottom-4 flex flex-col justify-between gap-3 rounded-3xl border border-line bg-card/95 px-4 py-3 backdrop-blur sm:flex-row sm:items-center">
-            <p className="text-sm text-muted">{error ?? status ?? (dirty ? "Masz niezapisane wyniki." : "Wyniki są zapisane.")}</p>
-            <Button onClick={onSaveGrid} disabled={!dirty || pending || overview.athletes.length === 0}>
-              {pending ? "Zapisywanie…" : "Zapisz wyniki"}
-            </Button>
+          <div
+            className="no-print fixed inset-x-0 z-30 px-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px)+0.5rem)] sm:bottom-4 sm:px-6 lg:px-8"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 rounded-3xl border border-line bg-card/95 px-4 py-3 shadow-[0_8px_30px_rgba(28,25,21,0.08)] backdrop-blur">
+              <p className="min-w-0 text-sm text-muted">
+                {error ?? status ?? (dirty ? "Masz niezapisane wyniki." : "Wyniki są zapisane.")}
+              </p>
+              {dirty || pending ? (
+                <Button
+                  className="shrink-0"
+                  onClick={onSaveGrid}
+                  disabled={!dirty || pending || overview.athletes.length === 0}
+                >
+                  {pending ? "Zapisywanie…" : "Zapisz wyniki"}
+                </Button>
+              ) : null}
+            </div>
           </div>
+          <div className="pointer-events-none h-24 shrink-0 sm:h-24" aria-hidden />
         </>
       ) : (
         <Panel>

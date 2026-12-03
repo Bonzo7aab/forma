@@ -215,5 +215,6 @@ body {
 
   body {
     background: white;
+    padding-bottom: 0 !important;
   }
 }

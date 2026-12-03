@@ -530,12 +530,14 @@ function PlanActions({
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
       {composing ? null : (
-        <Button type="button" variant="secondary" size="sm" onClick={onAdd}>
+        <Button type="button" variant="secondary" size="sm" className="gap-1.5" onClick={onAdd}>
+          <PlusIcon />
           Dodaj ćwiczenie
         </Button>
       )}
       {onHistory ? (
-        <Button type="button" size="sm" className="ml-auto" onClick={onHistory}>
+        <Button type="button" size="sm" className="ml-auto gap-1.5" onClick={onHistory}>
+          <HistoryIcon />
           Historia
         </Button>
       ) : null}
@@ -746,6 +748,23 @@ function GripIcon() {
       <circle cx="13" cy="10" r="1.2" />
       <circle cx="7" cy="14" r="1.2" />
       <circle cx="13" cy="14" r="1.2" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function HistoryIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M4.2 8.2A6.5 6.5 0 1 1 3.5 10" strokeLinecap="round" />
+      <path d="M3.5 4.8V8.2h3.3M10 7v3.2l2.2 1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

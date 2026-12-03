@@ -254,8 +254,15 @@ function SlotSection({
           <div className="flex items-center justify-between gap-3">
             <h2 className="min-w-0 font-serif text-2xl tracking-tight sm:text-3xl">{heading}</h2>
             <div className="flex shrink-0 items-center gap-1">
-              <Button type="button" size="sm" onClick={onCreateSession} disabled={adding}>
-                {adding ? "Zapisywanie…" : "Nowy trening"}
+              <Button type="button" size="sm" className="gap-1.5" onClick={onCreateSession} disabled={adding}>
+                {adding ? (
+                  "Zapisywanie…"
+                ) : (
+                  <>
+                    <PlusIcon />
+                    Nowy trening
+                  </>
+                )}
               </Button>
               <SlotMenu
                 pending={pending}
@@ -430,6 +437,14 @@ function HistoryList({
         );
       })}
     </div>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+      <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+    </svg>
   );
 }
 

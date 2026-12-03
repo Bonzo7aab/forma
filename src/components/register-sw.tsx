@@ -62,7 +62,7 @@ export function RegisterServiceWorker({ version }: { version: string }) {
   if (!updateReady) return null;
 
   return (
-    <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-[65] flex justify-center px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+    <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-[65] flex justify-center px-4 pb-[max(1rem,calc(4.75rem+env(safe-area-inset-bottom)))] sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div
         role="status"
         aria-live="polite"
