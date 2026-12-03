@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { muscleValue } from "./lib/muscles";
+import { skillValue } from "./lib/skills";
 import { weekdayValue } from "./lib/weekdays";
 
 const quarter = v.union(
@@ -113,5 +114,33 @@ export default defineSchema({
     sortOrder: v.number(),
     equipment: v.optional(v.union(v.literal("cialo"), v.literal("kettlebell"))),
     catalogKey: v.optional(v.string()),
+    skills: v.optional(v.array(skillValue)),
   }).index("by_muscle_and_order", ["muscle", "sortOrder"]),
+  exampleTrainings: defineTable({
+    catalogKey: v.string(),
+    title: v.string(),
+    note: v.string(),
+    sortOrder: v.number(),
+    blocks: v.array(
+      v.object({
+        title: v.string(),
+        sets: v.string(),
+        format: v.optional(v.string()),
+        workSec: v.optional(v.number()),
+        restSec: v.optional(v.number()),
+        prepareSec: v.optional(v.number()),
+        items: v.array(
+          v.object({
+            name: v.string(),
+            muscle: muscleValue,
+            reps: v.string(),
+            note: v.string(),
+            catalogKey: v.optional(v.string()),
+          }),
+        ),
+      }),
+    ),
+  })
+    .index("by_catalogKey", ["catalogKey"])
+    .index("by_order", ["sortOrder"]),
 });

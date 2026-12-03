@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
+import { orderedSkills, skillList, skillProgression, type SkillId } from "@convex/lib/skills";
 import type { ExampleExercise, MuscleOption } from "@/lib/training-model";
 import { useTrainingBoard, useTrainingOffline } from "@/components/training-offline";
 import { Button, Drawer, Field, Loader, Panel, SelectField, TextArea, TextField } from "@/components/ui";
@@ -25,6 +26,18 @@ function muscleLabel(muscles: Muscle[], id: Muscle["id"]) {
   return muscles.find((muscle) => muscle.id === id)?.label ?? id;
 }
 
+function exerciseSkills(exercise: Example): SkillId[] {
+  return Array.isArray(exercise.skills) ? exercise.skills : [];
+}
+
+function skillsFromForm(data: FormData) {
+  return orderedSkills(data.getAll("skills").map(String));
+}
+
+function skillLabel(id: SkillId) {
+  return skillList.find((skill) => skill.id === id)?.label ?? id;
+}
+
 function equipmentFromInput(value: string): Example["equipment"] {
   if (value === "kettlebell" || value === "cialo") return value;
   throw new Error("Wybierz sprzęt.");
@@ -40,6 +53,7 @@ export function ExerciseLibrary() {
   const loadExamples = useMutation(api.exampleExercises.loadExamples);
   const ensureCatalog = useMutation(api.exampleExercises.ensureCatalog);
   const [muscleFilter, setMuscleFilter] = useState<string>("all");
+  const [skillFilter, setSkillFilter] = useState<SkillId | "all">("all");
   const [gearFilter, setGearFilter] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -74,15 +88,31 @@ export function ExerciseLibrary() {
   const visible =
     exercises?.filter((exercise) => {
       if (muscleFilter !== "all" && exercise.muscle !== muscleFilter) return false;
+      if (skillFilter !== "all" && !exerciseSkills(exercise).includes(skillFilter)) return false;
       if (gearFilter && exercise.equipment !== "kettlebell") return false;
       return true;
     }) ?? [];
+  if (skillFilter !== "all") {
+    const order = skillProgression[skillFilter];
+    const rank = (key: string | null) => {
+      if (!key) return order.length;
+      const index = order.indexOf(key);
+      return index === -1 ? order.length : index;
+    };
+    visible.sort((a, b) => rank(a.catalogKey) - rank(b.catalogKey) || a.name.localeCompare(b.name, "pl"));
+  }
+  const heading =
+    skillFilter !== "all"
+      ? skillLabel(skillFilter)
+      : muscleFilter === "all"
+        ? "Wszystkie partie"
+        : muscleLabel(muscles ?? [], muscleFilter as Muscle["id"]);
 
   return (
     <Panel>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="font-serif text-2xl">Wszystkie partie</h2>
+          <h2 className="font-serif text-2xl">{heading}</h2>
           <p className="mt-2 text-sm leading-6 text-muted">
             Biblioteka jest tylko w panelu. Usunięcie przykładu nie kasuje ćwiczeń już wpisanych do treningu.
           </p>
@@ -102,26 +132,48 @@ export function ExerciseLibrary() {
           </div>
         ) : (
           <>
-            <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-              <FilterChip active={muscleFilter === "all"} onClick={() => setMuscleFilter("all")}>
-                Wszystkie
-              </FilterChip>
-              <FilterChip active={gearFilter} tone="gold" onClick={() => setGearFilter((on) => !on)}>
-                {`Kettlebell ${kettlebellCount}`}
-              </FilterChip>
-              {muscles.map((muscle) => (
-                <FilterChip
-                  key={muscle.id}
-                  active={muscleFilter === muscle.id}
-                  onClick={() => setMuscleFilter(muscle.id)}
-                >
-                  {muscle.label}
+            <div className="mt-4">
+              <p className="mb-2 text-xs uppercase tracking-[0.18em] text-muted">Partie</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                <FilterChip active={muscleFilter === "all"} onClick={() => setMuscleFilter("all")}>
+                  Wszystkie
                 </FilterChip>
-              ))}
+                <FilterChip active={gearFilter} tone="gold" onClick={() => setGearFilter((on) => !on)}>
+                  {`Kettlebell ${kettlebellCount}`}
+                </FilterChip>
+                {muscles.map((muscle) => (
+                  <FilterChip
+                    key={muscle.id}
+                    active={muscleFilter === muscle.id}
+                    onClick={() => setMuscleFilter(muscle.id)}
+                  >
+                    {muscle.label}
+                  </FilterChip>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3">
+              <p className="mb-2 text-xs uppercase tracking-[0.18em] text-muted">Figury</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                <FilterChip active={skillFilter === "all"} onClick={() => setSkillFilter("all")}>
+                  Wszystkie
+                </FilterChip>
+                {skillList.map((skill) => (
+                  <FilterChip key={skill.id} active={skillFilter === skill.id} onClick={() => setSkillFilter(skill.id)}>
+                    {skill.label}
+                  </FilterChip>
+                ))}
+              </div>
             </div>
             {visible.length === 0 ? (
               <p className="mt-4 text-sm text-muted">
-                {gearFilter ? "Brak ćwiczeń kettlebell dla tego wyboru." : "Brak ćwiczeń dla tej partii."}
+                {gearFilter
+                  ? skillFilter !== "all"
+                    ? "Brak ćwiczeń kettlebell dla tej figury."
+                    : "Brak ćwiczeń kettlebell dla tego wyboru."
+                  : skillFilter !== "all"
+                    ? "Brak ćwiczeń dla tej figury."
+                    : "Brak ćwiczeń dla tej partii."}
               </p>
             ) : (
               <ul className="mt-4 flex flex-col gap-3">
@@ -167,6 +219,7 @@ function NewExerciseButton({ muscles, canSync, onCreated }: { muscles: Muscle[];
         muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")),
         description: String(data.get("description") ?? ""),
         equipment: equipmentFromInput(String(data.get("equipment") ?? "")),
+        skills: skillsFromForm(data),
       });
       form.reset();
       setOpen(false);
@@ -201,6 +254,7 @@ function NewExerciseButton({ muscles, canSync, onCreated }: { muscles: Muscle[];
             <option value="kettlebell">Kettlebell</option>
           </SelectField>
         </Field>
+        <SkillFields />
         <Field label="Opis" hint="Jak wykonać ćwiczenie. Opcjonalnie.">
           <TextArea name="description" maxLength={280} placeholder="Dłonie pod barkami, ciało w jednej linii." />
         </Field>
@@ -237,6 +291,30 @@ function NewExerciseButton({ muscles, canSync, onCreated }: { muscles: Muscle[];
           </div>
         </>
       ) : null}
+    </div>
+  );
+}
+
+function SkillFields({ selected }: { selected?: readonly SkillId[] }) {
+  const chosen = new Set(selected ?? []);
+  return (
+    <div className="flex flex-col gap-1.5 text-sm">
+      <span className="font-medium">Figury</span>
+      <div className="flex flex-wrap gap-2">
+        {skillList.map((skill) => (
+          <label key={skill.id} className="inline-flex h-9 items-center gap-2 rounded-full border border-line px-3">
+            <input
+              type="checkbox"
+              name="skills"
+              value={skill.id}
+              defaultChecked={chosen.has(skill.id)}
+              className="accent-pine"
+            />
+            {skill.label}
+          </label>
+        ))}
+      </div>
+      <span className="text-xs leading-5 text-muted">Opcjonalnie. Jedno ćwiczenie może należeć do kilku figur.</span>
     </div>
   );
 }
@@ -295,6 +373,7 @@ function LibraryRow({ exercise, muscles, canSync }: { exercise: Example; muscles
         muscle: muscleFromInput(muscles, String(data.get("muscle") ?? "")),
         description: String(data.get("description") ?? ""),
         equipment: equipmentFromInput(String(data.get("equipment") ?? "")),
+        skills: skillsFromForm(data),
       });
       setEditing(false);
     } catch (cause) {
@@ -321,6 +400,7 @@ function LibraryRow({ exercise, muscles, canSync }: { exercise: Example; muscles
             <option value="kettlebell">Kettlebell</option>
           </SelectField>
           <TextArea name="description" maxLength={280} defaultValue={exercise.description} aria-label="Opis" />
+          <SkillFields selected={exerciseSkills(exercise)} />
           {error ? <p className="text-sm text-clay">{error}</p> : null}
           <div className="flex gap-2">
             <Button type="submit" disabled={pending}>
@@ -337,6 +417,11 @@ function LibraryRow({ exercise, muscles, canSync }: { exercise: Example; muscles
             <p className="font-medium">{exercise.name}</p>
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
               <span>{muscleLabel(muscles, exercise.muscle)}</span>
+              {exerciseSkills(exercise).map((id) => (
+                <span key={id} className="rounded-full bg-moss px-2 py-0.5 text-xs font-medium text-ink">
+                  {skillLabel(id)}
+                </span>
+              ))}
               {exercise.equipment === "kettlebell" ? (
                 <span className="rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium text-gold">Kettlebell</span>
               ) : null}

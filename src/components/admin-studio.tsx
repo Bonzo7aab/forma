@@ -122,6 +122,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
   const removeSession = useMutation(api.sessions.remove);
   const saveResults = useMutation(api.results.saveForSession);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [metaOpen, setMetaOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -223,8 +224,15 @@ function ResultsEditor({ overview }: { overview: Overview }) {
           <button
             key={item.id}
             type="button"
+            aria-expanded={session?.id === item.id ? metaOpen : undefined}
             onClick={() => {
+              if (session?.id === item.id) {
+                setConfirmDelete(false);
+                setMetaOpen((open) => !open);
+                return;
+              }
               setSessionId(item.id);
+              setMetaOpen(false);
               setConfirmDelete(false);
               setStatus(null);
             }}
@@ -255,6 +263,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
       ) : null}
       {session ? (
         <>
+          {metaOpen ? (
           <Panel>
             <form onSubmit={onSaveSessionMeta} className="grid gap-4 md:grid-cols-[180px_1fr_auto] md:items-end">
               <Field label="Data testu">
@@ -275,6 +284,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                       try {
                         await removeSession({ sessionId: session.id as Id<"sessions"> });
                         setSessionId(null);
+                        setMetaOpen(false);
                         setConfirmDelete(false);
                         setStatus("Usunięto test wraz z wynikami.");
                       } catch (cause) {
@@ -295,6 +305,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
             </form>
             <p className="mt-3 text-xs text-muted">{formatDate(session.testedAt)} · puste pole usuwa wynik tej osoby w tym ćwiczeniu.</p>
           </Panel>
+          ) : null}
           {overview.athletes.length === 0 || overview.exercises.length === 0 ? (
             <Panel>
               <p className="text-sm text-muted">Najpierw dodaj podopiecznych i ćwiczenia. Potem wpiszesz wyniki w tabeli.</p>

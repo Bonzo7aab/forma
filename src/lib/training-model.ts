@@ -16,6 +16,8 @@ export type MuscleId =
 
 export type MuscleOption = { id: MuscleId; label: string };
 
+export type SkillId = "frontLever" | "muscleUp" | "flaga" | "planche" | "handstand";
+
 export type ExampleExercise = {
   id: string;
   name: string;
@@ -24,6 +26,7 @@ export type ExampleExercise = {
   sortOrder: number;
   equipment: "cialo" | "kettlebell";
   catalogKey: string | null;
+  skills: SkillId[];
 };
 
 export type TrainingLine = {

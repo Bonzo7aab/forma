@@ -7,6 +7,7 @@ import { useSignInWithUsernamePassword, useSignUpWithUsernamePassword } from "@c
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
+import { TimerNavButton } from "@/components/timer-nav";
 import { Button, Field, Loader, TextField } from "@/components/ui";
 
 export function LoginForm() {
@@ -49,7 +50,10 @@ export function LoginForm() {
         </div>
         <p className="text-sm text-paper/60">5 ćwiczeń · kolejne testy · jedna oś czasu</p>
       </section>
-      <section className="flex items-center bg-paper px-6 py-12">
+      <section className="relative flex items-center bg-paper px-6 py-12">
+        <div className="absolute right-6 top-6 sm:right-10">
+          <TimerNavButton />
+        </div>
         <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-sm flex-col gap-5">
           <div>
             <h2 className="font-serif text-3xl tracking-tight">

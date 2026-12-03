@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { muscleValue } from "./lib/muscles";
+import { skillValue } from "./lib/skills";
 import { weekdayValue } from "./lib/weekdays";
 
 export const quarterValue = v.union(
@@ -131,4 +132,32 @@ export const exampleExerciseView = v.object({
   sortOrder: v.number(),
   equipment: equipmentValue,
   catalogKey: v.union(v.string(), v.null()),
+  skills: v.array(skillValue),
+});
+
+export const exampleTrainingItemView = v.object({
+  name: v.string(),
+  muscle: muscleValue,
+  reps: v.string(),
+  note: v.string(),
+  catalogKey: v.union(v.string(), v.null()),
+});
+
+export const exampleTrainingBlockView = v.object({
+  title: v.string(),
+  sets: v.string(),
+  format: v.optional(v.string()),
+  workSec: v.optional(v.number()),
+  restSec: v.optional(v.number()),
+  prepareSec: v.optional(v.number()),
+  items: v.array(exampleTrainingItemView),
+});
+
+export const exampleTrainingView = v.object({
+  id: v.id("exampleTrainings"),
+  catalogKey: v.string(),
+  title: v.string(),
+  note: v.string(),
+  sortOrder: v.number(),
+  blocks: v.array(exampleTrainingBlockView),
 });

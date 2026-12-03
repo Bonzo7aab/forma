@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { starterExamples, type Equipment } from "./lib/catalog";
 import { requireAdmin } from "./lib/guard";
 import { muscleList, muscleOrder, muscleValue, type MuscleId } from "./lib/muscles";
+import { orderedSkills, skillValue, type SkillId } from "./lib/skills";
 import { optionalText, requiredText } from "./lib/text";
 import { equipmentValue, exampleExerciseView, muscleOption } from "./validators";
 
@@ -14,6 +15,7 @@ function present(exercise: {
   sortOrder: number;
   equipment?: Equipment;
   catalogKey?: string;
+  skills?: SkillId[];
 }) {
   return {
     id: exercise._id,
@@ -23,7 +25,13 @@ function present(exercise: {
     sortOrder: exercise.sortOrder,
     equipment: exercise.equipment ?? "cialo",
     catalogKey: exercise.catalogKey ?? null,
+    skills: orderedSkills(exercise.skills),
   };
+}
+
+function sameSkills(left: SkillId[] | undefined, right: SkillId[]) {
+  const current = left ?? [];
+  return current.length === right.length && current.every((skill, index) => skill === right[index]);
 }
 
 export const muscles = query({
@@ -55,6 +63,7 @@ export const create = mutation({
     muscle: muscleValue,
     description: v.string(),
     equipment: v.optional(equipmentValue),
+    skills: v.optional(v.array(skillValue)),
   },
   returns: v.id("exampleExercises"),
   handler: async (ctx, args) => {
@@ -71,6 +80,7 @@ export const create = mutation({
       description: optionalText(args.description, 280, "Opis"),
       sortOrder,
       equipment: args.equipment ?? "cialo",
+      skills: orderedSkills(args.skills),
     });
   },
 });
@@ -82,6 +92,7 @@ export const update = mutation({
     muscle: muscleValue,
     description: v.string(),
     equipment: equipmentValue,
+    skills: v.array(skillValue),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -105,6 +116,7 @@ export const update = mutation({
       description: optionalText(args.description, 280, "Opis"),
       sortOrder,
       equipment: args.equipment,
+      skills: orderedSkills(args.skills),
     });
     return null;
   },
@@ -144,6 +156,7 @@ export const loadExamples = mutation({
         sortOrder,
         equipment: example.equipment,
         catalogKey: example.catalogKey,
+        skills: orderedSkills(example.skills),
       });
     }
     return { loaded: true, count: starterExamples.length };
@@ -157,7 +170,8 @@ export const ensureCatalog = mutation({
     await requireAdmin(ctx);
     const rows = await ctx.db.query("exampleExercises").take(500);
     const byName = new Map(rows.map((row) => [row.name, row]));
-    const keys = new Set(rows.flatMap((row) => (row.catalogKey ? [row.catalogKey] : [])));
+    const byKey = new Map(rows.flatMap((row) => (row.catalogKey ? [[row.catalogKey, row] as const] : [])));
+    const keys = new Set(byKey.keys());
     const nextOrder = new Map<MuscleId, number>();
     for (const row of rows) {
       nextOrder.set(row.muscle, Math.max(nextOrder.get(row.muscle) ?? 0, row.sortOrder + 1));
@@ -165,12 +179,15 @@ export const ensureCatalog = mutation({
     let inserted = 0;
     let stamped = 0;
     for (const example of starterExamples) {
-      const existing = byName.get(example.name);
+      const skills = orderedSkills(example.skills);
+      const existing = byName.get(example.name) ?? byKey.get(example.catalogKey);
       if (existing) {
-        if (existing.catalogKey !== example.catalogKey) {
+        const equipment = existing.equipment ?? "cialo";
+        if (existing.catalogKey !== example.catalogKey || equipment !== example.equipment || !sameSkills(existing.skills, skills)) {
           await ctx.db.patch("exampleExercises", existing._id, {
             catalogKey: example.catalogKey,
             equipment: example.equipment,
+            skills,
           });
           stamped += 1;
         }
@@ -187,6 +204,7 @@ export const ensureCatalog = mutation({
         sortOrder,
         equipment: example.equipment,
         catalogKey: example.catalogKey,
+        skills,
       });
       keys.add(example.catalogKey);
       inserted += 1;

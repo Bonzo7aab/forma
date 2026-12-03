@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { IntervalTimer } from "@/components/interval-timer";
 import { cn } from "@/lib/cn";
 
 type TimerTarget = {
@@ -36,13 +37,33 @@ export function useRegisterTimer(id: string, label: string, order: number, open:
 
 export function TimerNavButton() {
   const entries = useContext(EntriesContext);
+  const [open, setOpen] = useState(false);
   const first = [...entries].sort((left, right) => left.order - right.order)[0];
-  if (!first) return null;
+
   return (
-    <button type="button" onClick={() => first.open()} className={buttonClass}>
-      <StopwatchIcon />
-      Stoper
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          if (first) {
+            first.open();
+            return;
+          }
+          setOpen(true);
+        }}
+        className={buttonClass}
+      >
+        <StopwatchIcon />
+        Stoper
+      </button>
+      <IntervalTimer
+        open={open}
+        sets=""
+        exercises={[]}
+        onClose={() => setOpen(false)}
+        onSave={async () => undefined}
+      />
+    </>
   );
 }
 
