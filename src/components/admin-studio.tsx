@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import type { Id } from "@convex/_generated/dataModel";
@@ -19,12 +20,29 @@ import {
 } from "@/lib/format";
 import type { ChangePasswordResult } from "@convex-dev/auth/methods/username-password/server";
 
-type Tab = "wyniki" | "sklad" | "grupy" | "cwiczenia" | "konto";
+type Tab = "sklad" | "grupy" | "wyniki" | "cwiczenia";
+
+const panelTabs = [
+  ["sklad", "Podopieczni", "Podopieczni"],
+  ["grupy", "Grupy", "Grupy"],
+  ["wyniki", "Wyniki", "Testy — wyniki"],
+  ["cwiczenia", "Ćwiczenia", "Testy — ćwiczenia"],
+] as const;
 
 export function AdminStudio() {
+  return (
+    <Suspense fallback={<div className="min-h-screen"><Header /><main className="mx-auto max-w-7xl px-4 py-6"><Loader label="Ładowanie panelu" /></main></div>}>
+      <AdminStudioBody />
+    </Suspense>
+  );
+}
+
+function AdminStudioBody() {
   const viewer = useQuery(api.currentUser.viewer);
   const overview = useQuery(api.board.overview, viewer ? {} : "skip");
-  const [tab, setTab] = useState<Tab>("wyniki");
+  const searchParams = useSearchParams();
+  const onKonto = searchParams.get("widok") === "konto";
+  const [tab, setTab] = useState<Tab>("sklad");
   const [fadeTabs, setFadeTabs] = useState(false);
   const hasSamples = overview?.athletes.some((athlete) => athlete.sample) ?? false;
 
@@ -32,53 +50,59 @@ export function AdminStudio() {
     <div className="min-h-screen">
       <Header />
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <div className="no-print -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden">
-          {(
-            [
-              ["wyniki", "Testy - wyniki"],
-              ["sklad", "Podopieczni"],
-              ["grupy", "Grupy"],
-              ["cwiczenia", "Testy - ćwiczenia"],
-              ["konto", "Konto"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={tab === value}
-              onClick={() => {
-                if (value !== tab) setFadeTabs(true);
-                setTab(value);
-              }}
-              className={cn(
-                "h-9 shrink-0 rounded-full px-4 text-sm transition-colors duration-200 motion-reduce:transition-none",
-                tab === value ? "bg-pine text-paper" : "border border-line bg-card text-muted hover:text-ink",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {hasSamples ? <SampleBanner /> : null}
-        {overview === undefined ? (
-          <Loader label="Ładowanie panelu" />
+        {onKonto ? (
+          overview === undefined ? (
+            <Loader label="Ładowanie panelu" />
+          ) : (
+            <AccountPanel
+              username={viewer?.username ?? ""}
+              canSeed={overview.athletes.length === 0 && overview.sessions.length === 0}
+            />
+          )
         ) : (
-          <div key={tab} className={fadeTabs ? "tab-fade" : undefined}>
-            {tab === "wyniki" ? (
-              <ResultsEditor overview={overview} />
-            ) : tab === "sklad" ? (
-              <RosterEditor />
-            ) : tab === "grupy" ? (
-              <GroupsEditor />
-            ) : tab === "cwiczenia" ? (
-              <ExerciseEditor />
+          <>
+            <nav aria-label="Sekcje panelu" className="no-print -mx-4 px-4 sm:mx-0 sm:px-0">
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {panelTabs.map(([value, shortLabel, fullLabel]) => {
+                  const active = tab === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        if (value !== tab) setFadeTabs(true);
+                        setTab(value);
+                      }}
+                      className={cn(
+                        "h-10 shrink-0 rounded-full px-4 text-sm font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+                        active ? "bg-pine text-paper" : "bg-card text-muted ring-1 ring-line hover:bg-paper hover:text-ink",
+                      )}
+                    >
+                      <span className="sm:hidden">{shortLabel}</span>
+                      <span className="hidden sm:inline">{fullLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+            {hasSamples ? <SampleBanner /> : null}
+            {overview === undefined ? (
+              <Loader label="Ładowanie panelu" />
             ) : (
-              <AccountPanel
-                username={viewer?.username ?? ""}
-                canSeed={overview.athletes.length === 0 && overview.sessions.length === 0}
-              />
+              <div key={tab} className={fadeTabs ? "tab-fade" : undefined}>
+                {tab === "wyniki" ? (
+                  <ResultsEditor overview={overview} />
+                ) : tab === "sklad" ? (
+                  <RosterEditor />
+                ) : tab === "grupy" ? (
+                  <GroupsEditor />
+                ) : (
+                  <ExerciseEditor />
+                )}
+              </div>
             )}
-          </div>
+          </>
         )}
       </main>
     </div>
@@ -127,7 +151,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [trackedSession, setTrackedSession] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -136,6 +160,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
   if (activeSessionId !== trackedSession) {
     setTrackedSession(activeSessionId);
     setEdits({});
+    setFlash(null);
   }
 
   const baseline = useMemo(() => {
@@ -143,6 +168,13 @@ function ResultsEditor({ overview }: { overview: Overview }) {
     return buildDraft(overview, session.id);
   }, [overview, session]);
   const dirty = Object.keys(edits).length > 0;
+  const showSaveBar = dirty || pending || Boolean(error) || Boolean(flash);
+
+  useEffect(() => {
+    if (!flash || dirty || pending || error) return;
+    const timer = window.setTimeout(() => setFlash(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [flash, dirty, pending, error]);
 
   function cellValue(athleteId: string, exerciseId: string) {
     const key = `${athleteId}:${exerciseId}`;
@@ -163,7 +195,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
       setSessionId(id);
       setCreating(false);
       setEdits({});
-      setStatus("Dodano test.");
+      setFlash("Dodano test.");
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -183,7 +215,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
         testedAt: dateInputToUtc(String(form.get("date"))),
         note: String(form.get("note") ?? ""),
       });
-      setStatus("Zapisano datę testu.");
+      setFlash("Zapisano datę testu.");
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -209,7 +241,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
       }
       await saveResults({ sessionId: session.id as Id<"sessions">, entries });
       setEdits({});
-      setStatus("Zapisano wyniki testu.");
+      setFlash("Wyniki są zapisane.");
     } catch (cause) {
       setError(cause instanceof Error && cause.message.startsWith("Wynik") ? cause.message : errorText(cause));
     } finally {
@@ -234,7 +266,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
               setSessionId(item.id);
               setMetaOpen(false);
               setConfirmDelete(false);
-              setStatus(null);
+              setFlash(null);
             }}
             className={cn(
               "h-10 rounded-full px-4 text-sm",
@@ -286,7 +318,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                         setSessionId(null);
                         setMetaOpen(false);
                         setConfirmDelete(false);
-                        setStatus("Usunięto test wraz z wynikami.");
+                        setFlash("Usunięto test wraz z wynikami.");
                       } catch (cause) {
                         setError(errorText(cause));
                       } finally {
@@ -340,6 +372,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                             onChange={(event) => {
                               const key = `${athlete.id}:${exercise.id}`;
                               const value = event.target.value;
+                              setFlash(null);
                               setEdits((current) => ({ ...current, [key]: value }));
                             }}
                             className="h-10 w-24 rounded-xl border border-line bg-paper px-2 tabular-nums outline-none focus:border-pine"
@@ -352,27 +385,29 @@ function ResultsEditor({ overview }: { overview: Overview }) {
               </table>
             </div>
           )}
-          <div
-            className="no-print fixed inset-x-0 z-30 px-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px)+0.5rem)] sm:bottom-4 sm:px-6 lg:px-8"
-            role="status"
-            aria-live="polite"
-          >
-            <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 rounded-3xl border border-line bg-card/95 px-4 py-3 shadow-[0_8px_30px_rgba(28,25,21,0.08)] backdrop-blur">
-              <p className="min-w-0 text-sm text-muted">
-                {error ?? status ?? (dirty ? "Masz niezapisane wyniki." : "Wyniki są zapisane.")}
-              </p>
-              {dirty || pending ? (
-                <Button
-                  className="shrink-0"
-                  onClick={onSaveGrid}
-                  disabled={!dirty || pending || overview.athletes.length === 0}
-                >
-                  {pending ? "Zapisywanie…" : "Zapisz wyniki"}
-                </Button>
-              ) : null}
+          {showSaveBar ? (
+            <div
+              className="no-print fixed inset-x-0 z-30 px-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px)+0.5rem)] sm:bottom-4 sm:px-6 lg:px-8"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-3 rounded-3xl border border-line bg-card/95 px-4 py-3 shadow-[0_8px_30px_rgba(28,25,21,0.08)] backdrop-blur">
+                <p className="min-w-0 text-sm text-muted">
+                  {error ?? (pending ? "Zapisywanie…" : dirty ? "Masz niezapisane wyniki." : flash)}
+                </p>
+                {dirty || pending ? (
+                  <Button
+                    className="shrink-0"
+                    onClick={onSaveGrid}
+                    disabled={!dirty || pending || overview.athletes.length === 0}
+                  >
+                    {pending ? "Zapisywanie…" : "Zapisz wyniki"}
+                  </Button>
+                ) : null}
+              </div>
             </div>
-          </div>
-          <div className="pointer-events-none h-24 shrink-0 sm:h-24" aria-hidden />
+          ) : null}
+          {showSaveBar ? <div className="pointer-events-none h-24 shrink-0" aria-hidden /> : null}
         </>
       ) : (
         <Panel>

@@ -32,10 +32,10 @@ export function GroupPhotoStrip({
   return (
     <div className="mt-5">
       <div className="flex flex-wrap items-start gap-3">
-        {latest.photos.map((photo) => (
-          <PhotoTile key={photo.id} photo={photo} onOpen={setOpen} compact />
-        ))}
         {viewer ? <AddPhoto groupName={groupName} compact /> : null}
+        {latest.photos.map((photo) => (
+          <PhotoTile key={photo.id} photo={photo} onOpen={setOpen} compact removable={Boolean(viewer)} />
+        ))}
       </div>
       {latest.hasMore ? (
         <button
@@ -240,7 +240,7 @@ function PhotoTile({
         </button>
         {removable ? <RemovePhoto photoId={photo.id} /> : null}
       </div>
-      <figcaption className="mt-1.5 flex items-center justify-center gap-1 text-[11px] tracking-wide text-muted">
+      <figcaption className="mt-1.5 flex items-center justify-center gap-1.5 text-[11px] tracking-wide text-muted">
         {onMove ? (
           <MoveButton label="Przesuń w lewo" disabled={!canMoveEarlier} onClick={() => onMove(-1)}>
             ‹
@@ -277,7 +277,7 @@ function MoveButton({
       onMouseDown={(event) => event.stopPropagation()}
       onDragStart={(event) => event.preventDefault()}
       onClick={onClick}
-      className="inline-flex h-4 w-4 items-center justify-center rounded text-sm leading-none text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-pine disabled:text-line"
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-base leading-none text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:text-line"
     >
       {children}
     </button>
@@ -366,7 +366,7 @@ function RemovePhoto({ photoId }: { photoId: Id<"groupImages"> }) {
             setPending(false);
           }
         }}
-        className="rounded-full bg-paper/95 px-2 py-0.5 text-[11px] font-medium text-clay outline-none hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay disabled:opacity-50"
+        className="min-h-8 min-w-8 rounded-full bg-paper/95 px-2.5 py-1 text-xs font-medium text-clay outline-none hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay disabled:opacity-50"
       >
         {pending ? "Usuwanie…" : error ? error : "Usuń"}
       </button>

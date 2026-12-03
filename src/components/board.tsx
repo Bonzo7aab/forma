@@ -64,28 +64,26 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
     <div className="min-h-screen">
       <Header onChangeGroup={onLeave} />
       <main className="mx-auto grid w-full min-w-0 max-w-7xl gap-6 overflow-x-clip px-4 py-6 sm:px-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:px-8 lg:py-8">
-        <aside className="min-w-0 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-auto">
+        <aside className="hidden min-w-0 lg:sticky lg:top-24 lg:block lg:max-h-[calc(100vh-7.5rem)] lg:overflow-auto">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-serif text-xl tracking-tight">{data.groupName}</h2>
             <p className="text-sm text-muted">
               {data.athletes.length} {pluralAthletes(data.athletes.length)}
             </p>
           </div>
-          <div className="hidden lg:block">
-            <AthleteFinder
-              data={data}
-              query={query}
-              onQuery={setQuery}
-              athletes={filtered}
-              selectedId={selected?.id ?? null}
-              mode={mode}
-              stacked
-              onChoose={(id) => {
-                selectMode("osoba");
-                chooseAthlete(id);
-              }}
-            />
-          </div>
+          <AthleteFinder
+            data={data}
+            query={query}
+            onQuery={setQuery}
+            athletes={filtered}
+            selectedId={selected?.id ?? null}
+            mode={mode}
+            stacked
+            onChoose={(id) => {
+              selectMode("osoba");
+              chooseAthlete(id);
+            }}
+          />
         </aside>
 
         <section className="min-w-0">
@@ -96,11 +94,13 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
           ) : null}
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div key={mode} className={cn("min-w-0", fadeTabs && "tab-fade")}>
-              <p className="text-xs uppercase tracking-[0.18em] text-gold">
-                {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia" : "Widok grupy"}
-              </p>
-              <h1 className="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
-                {mode === "osoba" && selected ? selected.name : data.groupName}
+              {mode !== "zdjecia" ? (
+                <p className="text-xs uppercase tracking-[0.18em] text-gold">
+                  {mode === "osoba" ? "Przebieg osoby" : "Widok grupy"}
+                </p>
+              ) : null}
+              <h1 className={cn("font-serif text-4xl tracking-tight sm:text-5xl", mode !== "zdjecia" && "mt-2")}>
+                {mode === "osoba" && selected ? selected.name : mode === "zdjecia" ? "Zdjęcia" : data.groupName}
               </h1>
               <p className="mt-2 text-sm text-muted">
                 {mode === "osoba"

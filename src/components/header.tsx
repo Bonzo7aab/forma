@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
@@ -14,20 +14,26 @@ import { writeGroupToken } from "@/lib/group-session";
 
 export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const viewer = useQuery(api.currentUser.viewer);
   const { signOut } = useAuthActions();
   const [moreOpen, setMoreOpen] = useState(false);
+  const view = searchParams.get("widok");
   const onAdmin = pathname.startsWith("/admin");
-  const onTraining = pathname.startsWith("/admin/trening");
-  const onPanel = pathname === "/admin";
+  const onTrainingPath = pathname.startsWith("/admin/trening");
+  const onKonto = pathname === "/admin" && view === "konto";
+  const onPanel = pathname === "/admin" && view !== "konto";
+  const onTraining = onTrainingPath && view !== "biblioteka" && view !== "przyklady";
+  const onLibrary = onTrainingPath && view === "biblioteka";
+  const onExamples = onTrainingPath && view === "przyklady";
   const onPublic = pathname === "/";
   const session = sessionOf(viewer);
   const closeMore = useCallback(() => setMoreOpen(false), []);
 
   useEffect(() => {
     setMoreOpen(false);
-  }, [pathname]);
+  }, [pathname, view]);
 
   useEffect(() => {
     const query = window.matchMedia("(min-width: 640px)");
@@ -76,6 +82,9 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
                 onAdmin={onAdmin}
                 onPanel={onPanel}
                 onTraining={onTraining}
+                onLibrary={onLibrary}
+                onExamples={onExamples}
+                onKonto={onKonto}
                 onChangeGroup={onChangeGroup}
                 onSignOut={onSignOut}
               />
@@ -95,8 +104,8 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
             </div>
           ) : session === "in" ? (
             <>
-              <TabLink href="/admin" label="Panel" active={onPanel} icon={<PanelIcon />} />
-              <TabLink href="/admin/trening" label="Trening" active={onTraining} icon={<TrainingIcon />} />
+              <TabLink href="/admin" label="Panel" active={onPanel || onKonto} icon={<PanelIcon />} />
+              <TabLink href="/admin/trening" label="Trening" active={onTrainingPath} icon={<TrainingIcon />} />
               <TabLink href="/" label="Forma" active={onPublic} icon={<HomeIcon />} />
               <TabButton
                 label="Więcej"
@@ -116,6 +125,31 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
 
       <Drawer open={moreOpen} title="Więcej" onClose={closeMore}>
         <div className="flex flex-col gap-2">
+          {session === "in" ? (
+            <>
+              <Link
+                href="/admin/trening?widok=biblioteka"
+                onClick={closeMore}
+                className="flex h-12 items-center rounded-full bg-pine px-4 text-sm font-medium text-paper outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              >
+                Biblioteka
+              </Link>
+              <Link
+                href="/admin/trening?widok=przyklady"
+                onClick={closeMore}
+                className="flex h-12 items-center rounded-full bg-pine px-4 text-sm font-medium text-paper outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              >
+                Przykłady
+              </Link>
+              <Link
+                href="/admin?widok=konto"
+                onClick={closeMore}
+                className="flex h-12 items-center rounded-full border border-line bg-card px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              >
+                Konto
+              </Link>
+            </>
+          ) : null}
           {onChangeGroup ? (
             <Button
               className="h-12 w-full"
@@ -149,6 +183,9 @@ function DesktopNav({
   onAdmin,
   onPanel,
   onTraining,
+  onLibrary,
+  onExamples,
+  onKonto,
   onChangeGroup,
   onSignOut,
 }: {
@@ -156,6 +193,9 @@ function DesktopNav({
   onAdmin: boolean;
   onPanel: boolean;
   onTraining: boolean;
+  onLibrary: boolean;
+  onExamples: boolean;
+  onKonto: boolean;
   onChangeGroup?: () => void;
   onSignOut: () => Promise<void>;
 }) {
@@ -172,6 +212,15 @@ function DesktopNav({
             </Link>
             <Link href="/admin/trening" aria-current={onTraining ? "page" : undefined} className={desktopLink(item, onTraining)}>
               Trening
+            </Link>
+            <Link href="/admin/trening?widok=biblioteka" aria-current={onLibrary ? "page" : undefined} className={desktopLink(item, onLibrary)}>
+              Biblioteka
+            </Link>
+            <Link href="/admin/trening?widok=przyklady" aria-current={onExamples ? "page" : undefined} className={desktopLink(item, onExamples)}>
+              Przykłady
+            </Link>
+            <Link href="/admin?widok=konto" aria-current={onKonto ? "page" : undefined} className={desktopLink(item, onKonto)}>
+              Konto
             </Link>
             {onAdmin ? (
               <Link href="/" className={desktopLink(item, false)}>

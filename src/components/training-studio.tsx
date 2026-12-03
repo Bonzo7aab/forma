@@ -1,62 +1,40 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { ExampleTrainings } from "@/components/example-trainings";
 import { ExerciseLibrary } from "@/components/exercise-library";
 import { Header } from "@/components/header";
 import { TrainingOfflineProvider } from "@/components/training-offline";
 import { TrainingsEditor } from "@/components/trainings-editor";
-import { cn } from "@/lib/cn";
+import { Loader } from "@/components/ui";
 
-type Tab = "treningi" | "biblioteka" | "przyklady";
+type View = "treningi" | "biblioteka" | "przyklady";
 
-const tabs = [
-  ["treningi", "Treningi"],
-  ["biblioteka", "Biblioteka"],
-  ["przyklady", "Przykłady"],
-] as const;
+function viewFromParam(value: string | null): View {
+  if (value === "biblioteka" || value === "przyklady") return value;
+  return "treningi";
+}
 
 export function TrainingStudio() {
   return (
     <TrainingOfflineProvider>
-      <TrainingStudioBody />
+      <Suspense fallback={<div className="min-h-screen"><Header /><main className="mx-auto max-w-7xl px-4 py-6"><Loader label="Ładowanie treningów" /></main></div>}>
+        <TrainingStudioBody />
+      </Suspense>
     </TrainingOfflineProvider>
   );
 }
 
 function TrainingStudioBody() {
-  const [tab, setTab] = useState<Tab>("treningi");
-  const [fadeTabs, setFadeTabs] = useState(false);
+  const searchParams = useSearchParams();
+  const view = viewFromParam(searchParams.get("widok"));
 
   return (
     <div className="min-h-screen">
       <Header />
       <main className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-        <nav
-          aria-label="Sekcje treningu"
-          className="no-print grid grid-cols-3 gap-1 rounded-2xl border border-line bg-card p-1"
-        >
-          {tabs.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={tab === value}
-              onClick={() => {
-                if (value !== tab) setFadeTabs(true);
-                setTab(value);
-              }}
-              className={cn(
-                "h-11 rounded-xl text-sm font-medium transition-colors duration-200 motion-reduce:transition-none",
-                tab === value ? "bg-pine text-paper shadow-sm" : "text-muted hover:bg-paper hover:text-ink",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-        <div key={tab} className={fadeTabs ? "tab-fade" : undefined}>
-          {tab === "treningi" ? <TrainingsEditor /> : tab === "biblioteka" ? <ExerciseLibrary /> : <ExampleTrainings />}
-        </div>
+        {view === "treningi" ? <TrainingsEditor /> : view === "biblioteka" ? <ExerciseLibrary /> : <ExampleTrainings />}
       </main>
     </div>
   );

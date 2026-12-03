@@ -15,6 +15,7 @@ import {
   weekdays,
 } from "@/components/training-session";
 import { Button, Drawer, Field, FormSheet, Loader, Panel, SelectField, TextField } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 
 export function TrainingsEditor() {
@@ -43,23 +44,81 @@ function TrainingDays({
   muscles: ReturnType<typeof useTrainingBoard>["muscles"];
   library: ReturnType<typeof useTrainingBoard>["library"];
 }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const activeId = selectedId && board.some((slot) => slot.id === selectedId) ? selectedId : (board[0]?.id ?? null);
+  const active = board.find((slot) => slot.id === activeId) ?? null;
+
   return (
-    <div className="-mx-4 flex flex-col gap-8 sm:mx-0 sm:gap-4">
-      {board.length === 0 ? (
-        <Panel>
-          <p className="text-sm text-muted">Nie ma jeszcze dni treningów.</p>
+    <div className="-mx-4 flex flex-col gap-4 sm:mx-0">
+      <div className="flex items-center gap-2 px-4 sm:px-0">
+        <button
+          type="button"
+          aria-label="Nowa godzina"
+          onClick={() => setAddOpen(true)}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted/70 outline-none hover:bg-card hover:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+        >
+          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+            <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+          </svg>
+        </button>
+        {board.length > 0 ? (
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {board.map((slot) => {
+              const selected = slot.id === activeId;
+              return (
+                <button
+                  key={slot.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setSelectedId(slot.id)}
+                  className={cn(
+                    "h-9 shrink-0 rounded-full px-3.5 text-sm font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+                    selected ? "bg-pine text-paper" : "border border-line bg-card text-muted hover:text-ink",
+                  )}
+                >
+                  {weekdayLabel(slot.weekday)} {slot.time}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="min-w-0 flex-1 text-sm text-muted">Nie ma jeszcze godzin treningów.</p>
+        )}
+      </div>
+
+      {active ? (
+        <SlotSection key={active.id} slot={active} muscles={muscles} library={library} />
+      ) : board.length === 0 ? (
+        <Panel className="mx-4 sm:mx-0">
+          <p className="text-sm text-muted">Dodaj godzinę przyciskiem +, żeby ułożyć plan.</p>
         </Panel>
-      ) : (
-        board.map((slot) => <SlotSection key={slot.id} slot={slot} muscles={muscles} library={library} />)
-      )}
-      <AddDay taken={board.map((slot) => slot.weekday)} />
+      ) : null}
+
+      {addOpen ? (
+        <AddHourSheet
+          taken={board.map((slot) => slot.weekday)}
+          onClose={() => setAddOpen(false)}
+          onCreated={(slotId) => {
+            setSelectedId(slotId);
+            setAddOpen(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function AddDay({ taken }: { taken: number[] }) {
+function AddHourSheet({
+  taken,
+  onClose,
+  onCreated,
+}: {
+  taken: number[];
+  onClose: () => void;
+  onCreated: (slotId: string) => void;
+}) {
   const { createSlot } = useTrainingActions();
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const weekday = weekdays.find((day) => !taken.includes(day.value))?.value ?? 1;
@@ -73,12 +132,9 @@ function AddDay({ taken }: { taken: number[] }) {
       const slotId = await createSlot({
         weekday: weekdayFromInput(String(data.get("weekday") ?? "")),
         time: String(data.get("time") ?? ""),
-        note: "",
+        note: String(data.get("note") ?? ""),
       });
-      setOpen(false);
-      window.setTimeout(() => {
-        document.querySelector(`[data-training-day="${slotId}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 50);
+      onCreated(slotId);
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -87,53 +143,51 @@ function AddDay({ taken }: { taken: number[] }) {
   }
 
   return (
-    <div className="px-4 sm:px-0">
-      <Button type="button" variant="secondary" onClick={() => setOpen(true)}>
-        Nowy dzień
-      </Button>
-      {open ? (
-        <FormSheet
-          open
-          title="Nowy dzień"
-          onClose={() => {
-            setError(null);
-            setOpen(false);
-          }}
-        >
-          <form key={weekday} onSubmit={onSave} className="grid gap-3 px-4 sm:grid-cols-2 sm:px-0">
-            <Field label="Dzień">
-              <SelectField name="weekday" required defaultValue={String(weekday)} className="h-12 text-base">
-                {weekdays.map((day) => (
-                  <option key={day.value} value={day.value}>
-                    {day.label}
-                  </option>
-                ))}
-              </SelectField>
-            </Field>
-            <Field label="Godzina">
-              <TextField name="time" type="time" required step={60} defaultValue="18:00" className="h-12 text-base" />
-            </Field>
-            {error ? <p className="text-sm text-clay sm:col-span-2">{error}</p> : null}
-            <div className="grid grid-cols-2 gap-2 sm:col-span-2">
-              <Button type="submit" className="h-12 w-full" disabled={pending}>
-                {pending ? "Zapisywanie…" : "Dodaj"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-12 w-full"
-                onClick={() => {
-                  setError(null);
-                  setOpen(false);
-                }}
-              >
-                Anuluj
-              </Button>
-            </div>
-          </form>
-        </FormSheet>
-      ) : null}
-    </div>
+    <FormSheet
+      open
+      title="Nowa godzina"
+      onClose={() => {
+        setError(null);
+        onClose();
+      }}
+    >
+      <form key={weekday} onSubmit={onSave} className="grid gap-3 px-4 sm:grid-cols-2 sm:px-0">
+        <Field label="Dzień">
+          <SelectField name="weekday" required defaultValue={String(weekday)} className="h-12 text-base">
+            {weekdays.map((day) => (
+              <option key={day.value} value={day.value}>
+                {day.label}
+              </option>
+            ))}
+          </SelectField>
+        </Field>
+        <Field label="Godzina">
+          <TextField name="time" type="time" required step={60} defaultValue="18:00" className="h-12 text-base" />
+        </Field>
+        <div className="sm:col-span-2">
+          <Field label="Notatka">
+            <TextField name="note" maxLength={280} placeholder="Opcjonalnie" className="h-12 text-base" />
+          </Field>
+        </div>
+        {error ? <p className="text-sm text-clay sm:col-span-2">{error}</p> : null}
+        <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+          <Button type="submit" className="h-12 w-full" disabled={pending}>
+            {pending ? "Zapisywanie…" : "Dodaj"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-12 w-full"
+            onClick={() => {
+              setError(null);
+              onClose();
+            }}
+          >
+            Anuluj
+          </Button>
+        </div>
+      </form>
+    </FormSheet>
   );
 }
 
@@ -157,7 +211,6 @@ function SlotSection({
   const [copyError, setCopyError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const heading = `${weekdayLabel(slot.weekday)} ${slot.time}`;
   const plan = planSession(slot);
   const history = pastSessions(slot);
 
@@ -171,7 +224,7 @@ function SlotSection({
         slotId: slot.id,
         weekday: weekdayFromInput(String(data.get("weekday") ?? "")),
         time: String(data.get("time") ?? ""),
-        note: slot.note,
+        note: String(data.get("note") ?? ""),
       });
       setEditing(false);
     } catch (cause) {
@@ -225,7 +278,7 @@ function SlotSection({
   return (
     <section data-training-day={slot.id} className="sm:rounded-3xl sm:border sm:border-line sm:bg-card/90 sm:p-5 sm:shadow-[0_1px_0_rgba(28,25,21,0.03)]">
       {editing ? (
-        <FormSheet open title="Edytuj godzinę" onClose={() => setEditing(false)}>
+        <FormSheet open title="Edytuj trening" onClose={() => setEditing(false)}>
         <form onSubmit={onSave} className="grid gap-3 px-4 sm:grid-cols-2 sm:px-0">
           <Field label="Dzień">
             <SelectField name="weekday" required defaultValue={String(slot.weekday)} className="h-12 text-base">
@@ -239,6 +292,11 @@ function SlotSection({
           <Field label="Godzina">
             <TextField name="time" type="time" required step={60} defaultValue={slot.time} className="h-12 text-base" />
           </Field>
+          <div className="sm:col-span-2">
+            <Field label="Notatka">
+              <TextField name="note" maxLength={280} defaultValue={slot.note} placeholder="Opcjonalnie" className="h-12 text-base" />
+            </Field>
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:col-span-2">
             <Button type="submit" className="h-12 w-full" disabled={pending}>
               {pending ? "Zapisywanie…" : "Zapisz"}
@@ -251,37 +309,51 @@ function SlotSection({
         </FormSheet>
       ) : (
         <div className="px-4 sm:px-0">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="min-w-0 font-serif text-2xl tracking-tight sm:text-3xl">{heading}</h2>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button type="button" size="sm" className="gap-1.5" onClick={onCreateSession} disabled={adding}>
-                {adding ? (
-                  "Zapisywanie…"
-                ) : (
-                  <>
-                    <PlusIcon />
-                    Nowy trening
-                  </>
-                )}
-              </Button>
-              <SlotMenu
-                pending={pending}
-                onEdit={() => setEditing(true)}
-                onDelete={async () => {
-                  setPending(true);
-                  setError(null);
-                  try {
-                    await removeSlot({ slotId: slot.id });
-                  } catch (cause) {
-                    setError(errorText(cause));
-                  } finally {
-                    setPending(false);
-                  }
-                }}
-              />
-            </div>
+          <div className="flex h-11 items-stretch rounded-2xl border border-line bg-card">
+            <button
+              type="button"
+              onClick={onCreateSession}
+              disabled={adding}
+              className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-l-2xl px-3.5 text-sm font-medium text-pine outline-none hover:bg-moss/60 focus-visible:bg-moss/60 disabled:opacity-50"
+            >
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-pine text-paper">
+                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d="M10 5v10M5 10h10" strokeLinecap="round" />
+                </svg>
+              </span>
+              {adding ? "Zapisywanie…" : "Nowy trening"}
+            </button>
+            {history.length > 0 ? (
+              <>
+                <span className="my-2.5 w-px shrink-0 bg-line" aria-hidden />
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen(true)}
+                  className="inline-flex shrink-0 items-center gap-1.5 px-3.5 text-sm font-medium text-muted outline-none hover:bg-paper hover:text-ink focus-visible:bg-paper focus-visible:text-ink"
+                >
+                  <HistoryIcon />
+                  Historia
+                </button>
+              </>
+            ) : null}
+            <span className="my-2.5 w-px shrink-0 bg-line" aria-hidden />
+            <SlotMenu
+              pending={pending}
+              onEdit={() => setEditing(true)}
+              onDelete={async () => {
+                setPending(true);
+                setError(null);
+                try {
+                  await removeSlot({ slotId: slot.id });
+                } catch (cause) {
+                  setError(errorText(cause));
+                } finally {
+                  setPending(false);
+                }
+              }}
+            />
           </div>
-          {slot.note ? <p className="mt-1 text-sm text-muted">{slot.note}</p> : null}
+          {slot.note ? <p className="mt-2 text-xs text-muted">{slot.note}</p> : null}
         </div>
       )}
       {error ? <p className="mt-3 px-4 text-sm text-clay sm:px-0">{error}</p> : null}
@@ -294,11 +366,10 @@ function SlotSection({
             muscles={muscles}
             library={library}
             composeToken={composer?.sessionId === plan.id ? composer.token : 0}
-            onHistory={history.length > 0 ? () => setHistoryOpen(true) : undefined}
           />
         </div>
       ) : (
-        <p className="mt-4 px-4 text-sm text-muted sm:px-0">Brak ćwiczeń. Wybierz Nowy trening, żeby ułożyć plan na ten dzień.</p>
+        <p className="mt-4 px-4 text-sm text-muted sm:px-0">Brak ćwiczeń. Wybierz Nowy trening, żeby ułożyć plan na tę godzinę.</p>
       )}
       <Drawer
         open={historyOpen}
@@ -440,10 +511,11 @@ function HistoryList({
   );
 }
 
-function PlusIcon() {
+function HistoryIcon() {
   return (
-    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-      <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+    <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M4.2 8.2A6.5 6.5 0 1 1 3.5 10" strokeLinecap="round" />
+      <path d="M3.5 4.8V8.2h3.3M10 7v3.2l2.2 1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -492,16 +564,19 @@ function SlotMenu({
         setConfirm(false);
       }
     }
-    document.addEventListener("pointerdown", onPointer);
+    const timer = window.setTimeout(() => {
+      document.addEventListener("pointerdown", onPointer);
+    }, 0);
     document.addEventListener("keydown", onKey);
     return () => {
+      window.clearTimeout(timer);
       document.removeEventListener("pointerdown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
         aria-label="Więcej"
@@ -511,7 +586,7 @@ function SlotMenu({
           setConfirm(false);
           setOpen((value) => !value);
         }}
-        className="grid h-8 w-8 place-items-center rounded-full text-muted outline-none hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+        className="grid h-full w-11 place-items-center rounded-r-2xl text-muted outline-none hover:bg-paper hover:text-ink focus-visible:bg-paper focus-visible:text-ink"
       >
         <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
           <circle cx="10" cy="4.5" r="1.4" />
@@ -520,7 +595,7 @@ function SlotMenu({
         </svg>
       </button>
       {open ? (
-        <div role="menu" className="absolute right-0 z-30 mt-1 w-52 rounded-2xl border border-line bg-card p-1.5 shadow-lg">
+        <div role="menu" className="absolute right-0 top-full z-50 mt-1.5 w-52 rounded-2xl border border-line bg-card p-1.5 shadow-[0_8px_30px_rgba(28,25,21,0.12)]">
           {confirm ? (
             <div className="px-2 py-1.5">
               <p className="text-sm text-clay">Usunie tę godzinę i jej ćwiczenia.</p>
@@ -552,21 +627,21 @@ function SlotMenu({
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
+                className="block w-full rounded-xl px-3 py-2.5 text-left text-sm hover:bg-paper"
                 onClick={() => {
                   setOpen(false);
                   onEdit();
                 }}
               >
-                Edytuj
+                Edytuj trening
               </button>
               <button
                 type="button"
                 role="menuitem"
-                className="block w-full rounded-xl px-3 py-2 text-left text-sm text-clay hover:bg-clay-soft"
+                className="block w-full rounded-xl px-3 py-2.5 text-left text-sm text-clay hover:bg-clay-soft"
                 onClick={() => setConfirm(true)}
               >
-                Usuń
+                Usuń trening
               </button>
             </>
           )}
