@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
+import type { PlanStep } from "@/lib/interval";
 import { api } from "@convex/_generated/api";
 import {
   appendOp,
@@ -50,6 +51,7 @@ export type TrainingActions = {
     workSec: number | null;
     restSec: number | null;
     prepareSec: number | null;
+    plan?: PlanStep[] | null;
   }) => void;
   removeBlock: (input: { blockId: string }) => void;
   createItem: (input: { sessionId: string; blockId: string; name: string; muscle: MuscleId; sets: string; reps: string; note: string }) => string;

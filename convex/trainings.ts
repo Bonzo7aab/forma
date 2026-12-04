@@ -6,9 +6,10 @@ import { requireAdmin } from "./lib/guard";
 import { muscleValue, type MuscleId } from "./lib/muscles";
 import { optionalText, requiredText } from "./lib/text";
 import { weekdayValue } from "./lib/weekdays";
-import { trainingDetailView, trainingSlotView } from "./validators";
+import { timerPlanValue, trainingDetailView, trainingSlotView } from "./validators";
+import type { Infer } from "convex/values";
 
-const blockFormats = new Set(["EMOM", "E2MOM", "AMRAP", "Tabata", "For Time", "Obwód", "Chipper"]);
+const blockFormats = new Set(["EMOM", "E2MOM", "AMRAP", "Tabata", "For Time", "Obwód", "Chipper", "Timer", "Własny"]);
 const blockPresetSets: Record<string, string> = {
   EMOM: "10",
   E2MOM: "10",
@@ -102,11 +103,14 @@ async function blocksFor(ctx: ReadCtx, sessionId: Id<"trainingSessions">) {
   return blocks.sort((a, b) => a.sortOrder - b.sortOrder);
 }
 
-function timingFields(block: { workSec?: number; restSec?: number; prepareSec?: number }) {
+type TimerPlan = Infer<typeof timerPlanValue>;
+
+function timingFields(block: { workSec?: number; restSec?: number; prepareSec?: number; plan?: TimerPlan }) {
   return {
     ...(block.workSec !== undefined ? { workSec: block.workSec } : {}),
     ...(block.restSec !== undefined ? { restSec: block.restSec } : {}),
     ...(block.prepareSec !== undefined ? { prepareSec: block.prepareSec } : {}),
+    ...(block.plan ? { plan: block.plan } : {}),
   };
 }
 
@@ -116,6 +120,41 @@ function secondsField(value: number | null, max: number, label: string) {
     throw new ConvexError(`${label} musi być liczbą od 0 do ${max}.`);
   }
   return value;
+}
+
+function cleanPlan(plan: TimerPlan) {
+  try {
+    countPlanPhases(plan, 0);
+  } catch (error) {
+    throw new ConvexError(error instanceof Error ? error.message : "Ułóż sekwencję jeszcze raz.");
+  }
+  return plan;
+}
+
+function countPlanPhases(list: ReadonlyArray<{ kind: string; sec?: number; count?: number; steps?: readonly { kind: string; sec?: number; count?: number; steps?: readonly { kind: string; sec?: number }[] }[] }>, depth: number) {
+  if (list.length === 0) throw new Error(depth === 0 ? "Dodaj choć jeden krok." : "Uzupełnij puste powtórzenia.");
+  if (list.length > 24) throw new Error("Za dużo kroków.");
+  let total = 0;
+  for (const step of list) {
+    if (step.kind === "repeat") {
+      if (depth >= 2) throw new Error("Powtórzenie może mieć tylko jeden poziom wewnątrz.");
+      if (typeof step.count !== "number" || !Number.isInteger(step.count) || step.count < 1 || step.count > 99) {
+        throw new Error("Liczba powtórzeń musi być od 1 do 99.");
+      }
+      total += countPlanPhases(step.steps ?? [], depth + 1) * step.count;
+    } else if (step.kind === "prepare" || step.kind === "work" || step.kind === "rest" || step.kind === "timer" || step.kind === "stopwatch") {
+      const sec = step.sec;
+      const open = step.kind === "work" || step.kind === "stopwatch";
+      if (typeof sec !== "number" || !Number.isInteger(sec) || sec > 3599 || sec < (open ? 0 : 1)) {
+        throw new Error("Czas kroku jest poza zakresem.");
+      }
+      total += 1;
+    } else {
+      throw new Error("Nieznany krok.");
+    }
+    if (total > 500) throw new Error("Za dużo faz w tej sekwencji.");
+  }
+  return total;
 }
 
 function groupedBlocks<
@@ -129,6 +168,7 @@ function groupedBlocks<
     workSec?: number;
     restSec?: number;
     prepareSec?: number;
+    plan?: TimerPlan;
   }[],
   items: T[],
 ) {
@@ -511,6 +551,7 @@ export const setBlockTiming = mutation({
     workSec: v.union(v.number(), v.null()),
     restSec: v.union(v.number(), v.null()),
     prepareSec: v.union(v.number(), v.null()),
+    plan: v.optional(v.union(timerPlanValue, v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -522,6 +563,7 @@ export const setBlockTiming = mutation({
       workSec: secondsField(args.workSec, 3599, "Praca"),
       restSec: secondsField(args.restSec, 3599, "Przerwa"),
       prepareSec: secondsField(args.prepareSec, 120, "Przygotowanie"),
+      ...(args.plan !== undefined ? { plan: args.plan === null ? undefined : cleanPlan(args.plan) } : {}),
     });
     return null;
   },
@@ -854,6 +896,7 @@ const offlineBlock = v.object({
   workSec: v.optional(v.number()),
   restSec: v.optional(v.number()),
   prepareSec: v.optional(v.number()),
+  plan: v.optional(timerPlanValue),
   items: v.array(offlineItem),
 });
 
@@ -887,6 +930,7 @@ const offlineOp = v.union(
     workSec: v.union(v.number(), v.null()),
     restSec: v.union(v.number(), v.null()),
     prepareSec: v.union(v.number(), v.null()),
+    plan: v.optional(v.union(timerPlanValue, v.null())),
   }),
   v.object({ kind: v.literal("removeBlock"), clientId: v.string(), blockId: v.string() }),
   v.object({
@@ -1000,6 +1044,7 @@ async function applyOfflineOp(
     workSec?: number | null;
     restSec?: number | null;
     prepareSec?: number | null;
+    plan?: TimerPlan | null;
     name?: string;
     muscle?: MuscleId;
     reps?: string;
@@ -1015,6 +1060,7 @@ async function applyOfflineOp(
       workSec?: number;
       restSec?: number;
       prepareSec?: number;
+      plan?: TimerPlan;
       items: {
         clientId: string;
         name: string;
@@ -1129,6 +1175,7 @@ async function applyOfflineOp(
         workSec: secondsField(op.workSec ?? null, 3599, "Praca"),
         restSec: secondsField(op.restSec ?? null, 3599, "Przerwa"),
         prepareSec: secondsField(op.prepareSec ?? null, 120, "Przygotowanie"),
+        ...(op.plan !== undefined ? { plan: op.plan === null ? undefined : cleanPlan(op.plan) } : {}),
       });
       applied.push({ clientId: op.clientId });
       return;
@@ -1221,6 +1268,7 @@ async function applyOfflineOp(
           ...(block.workSec !== undefined ? { workSec: secondsField(block.workSec, 3599, "Praca") } : {}),
           ...(block.restSec !== undefined ? { restSec: secondsField(block.restSec, 3599, "Przerwa") } : {}),
           ...(block.prepareSec !== undefined ? { prepareSec: secondsField(block.prepareSec, 120, "Przygotowanie") } : {}),
+          ...(block.plan ? { plan: cleanPlan(block.plan) } : {}),
           sortOrder,
         });
         sortOrder += 1;

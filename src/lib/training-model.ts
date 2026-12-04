@@ -1,3 +1,5 @@
+import { planIssue, sanitizePlan, type PlanStep } from "@/lib/interval";
+
 export type TrainingWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export type MuscleId =
@@ -44,6 +46,7 @@ export type TrainingBlockSummary = {
   workSec?: number;
   restSec?: number;
   prepareSec?: number;
+  plan?: PlanStep[];
   items: TrainingLine[];
 };
 
@@ -76,6 +79,7 @@ export type TrainingBlock = {
   workSec?: number;
   restSec?: number;
   prepareSec?: number;
+  plan?: PlanStep[];
   sortOrder: number;
   items: TrainingItem[];
 };
@@ -108,6 +112,7 @@ export type CopiedBlock = {
   workSec?: number;
   restSec?: number;
   prepareSec?: number;
+  plan?: PlanStep[];
   items: CopiedItem[];
 };
 
@@ -132,6 +137,7 @@ export type TrainingOp =
       workSec: number | null;
       restSec: number | null;
       prepareSec: number | null;
+      plan?: PlanStep[] | null;
     }
   | { kind: "removeBlock"; clientId: string; blockId: string }
   | {
@@ -216,7 +222,7 @@ const muscleIds: MuscleId[] = [
   "caleCialo",
 ];
 
-const blockFormats = new Set(["EMOM", "E2MOM", "AMRAP", "Tabata", "For Time", "Obwód", "Chipper"]);
+const blockFormats = new Set(["EMOM", "E2MOM", "AMRAP", "Tabata", "For Time", "Obwód", "Chipper", "Timer", "Własny"]);
 
 const blockPresetSets: Record<string, string> = {
   EMOM: "10",
@@ -617,6 +623,11 @@ function applyTiming(block: TrainingBlock, op: Extract<TrainingOp, { kind: "setB
   if (workSec !== undefined) next.workSec = workSec;
   if (restSec !== undefined) next.restSec = restSec;
   if (prepareSec !== undefined) next.prepareSec = prepareSec;
+  if (op.plan === undefined) {
+    if (block.plan) next.plan = block.plan;
+  } else if (op.plan !== null) {
+    next.plan = requirePlan(op.plan);
+  }
   return next;
 }
 
@@ -699,12 +710,14 @@ function summaryOf(detail: TrainingDetail): TrainingSession {
 
 function copiedBlock(block: CopiedBlock, sortOrder: number): TrainingBlock {
   const format = block.format ? cleanFormat(block.format) : undefined;
+  const { plan, ...timing } = block;
   return {
     id: block.clientId,
     sets: optionalText(block.sets, 24, "Serie"),
     sortOrder,
     ...(format ? { format } : {}),
-    ...timingOf(block),
+    ...timingOf(timing),
+    ...(plan ? { plan: requirePlan(plan) } : {}),
     items: block.items.map((item, index) => ({
       id: item.clientId,
       name: requiredText(item.name, 2, 80, "Nazwa ćwiczenia"),
@@ -752,12 +765,19 @@ function sortSessions(sessions: TrainingSession[]) {
   return [...sessions].sort((a, b) => b.trainedAt - a.trainedAt);
 }
 
-function timingOf(block: { workSec?: number; restSec?: number; prepareSec?: number }) {
+function timingOf(block: { workSec?: number; restSec?: number; prepareSec?: number; plan?: PlanStep[] }) {
   return {
     ...(block.workSec !== undefined ? { workSec: block.workSec } : {}),
     ...(block.restSec !== undefined ? { restSec: block.restSec } : {}),
     ...(block.prepareSec !== undefined ? { prepareSec: block.prepareSec } : {}),
+    ...(block.plan ? { plan: block.plan } : {}),
   };
+}
+
+function requirePlan(plan: PlanStep[]) {
+  const clean = sanitizePlan(plan);
+  if (!clean) throw new TrainingInputError(planIssue(plan) ?? "Ułóż sekwencję jeszcze raz.");
+  return clean;
 }
 
 function clock(value: string) {

@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { muscleValue } from "./lib/muscles";
 import { skillValue } from "./lib/skills";
 import { weekdayValue } from "./lib/weekdays";
+import { timerPlanValue } from "./validators";
 
 const quarter = v.union(
   v.literal(1),
@@ -92,6 +93,7 @@ export default defineSchema({
     workSec: v.optional(v.number()),
     restSec: v.optional(v.number()),
     prepareSec: v.optional(v.number()),
+    plan: v.optional(timerPlanValue),
     sortOrder: v.number(),
   }).index("by_session", ["sessionId"]),
   trainingItems: defineTable({

@@ -3,6 +3,28 @@ import { muscleValue } from "./lib/muscles";
 import { skillValue } from "./lib/skills";
 import { weekdayValue } from "./lib/weekdays";
 
+const timedStep = v.object({
+  kind: v.union(v.literal("prepare"), v.literal("work"), v.literal("rest"), v.literal("timer"), v.literal("stopwatch")),
+  sec: v.number(),
+});
+
+const nestedRepeat = v.object({
+  kind: v.literal("repeat"),
+  count: v.number(),
+  steps: v.array(timedStep),
+});
+
+export const timerPlanValue = v.array(
+  v.union(
+    timedStep,
+    v.object({
+      kind: v.literal("repeat"),
+      count: v.number(),
+      steps: v.array(v.union(timedStep, nestedRepeat)),
+    }),
+  ),
+);
+
 export const quarterValue = v.union(
   v.literal(1),
   v.literal(2),
@@ -70,6 +92,7 @@ export const trainingBlockSummary = v.object({
   workSec: v.optional(v.number()),
   restSec: v.optional(v.number()),
   prepareSec: v.optional(v.number()),
+  plan: v.optional(timerPlanValue),
   items: v.array(trainingLineSummary),
 });
 
@@ -107,6 +130,7 @@ export const trainingBlockDetail = v.object({
   workSec: v.optional(v.number()),
   restSec: v.optional(v.number()),
   prepareSec: v.optional(v.number()),
+  plan: v.optional(timerPlanValue),
   sortOrder: v.number(),
   items: v.array(trainingItemView),
 });

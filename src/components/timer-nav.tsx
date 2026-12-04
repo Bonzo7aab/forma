@@ -58,6 +58,7 @@ export function TimerNavButton() {
       </button>
       <IntervalTimer
         open={open}
+        standalone
         sets=""
         exercises={[]}
         onClose={() => setOpen(false)}

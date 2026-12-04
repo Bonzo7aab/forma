@@ -6,29 +6,44 @@ import { InfoTip } from "@/components/info-tip";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/lib/format";
 import {
+  buildCustomProgram,
   buildProgram,
+  buildTimerProgram,
+  clockLabel,
+  defaultPlan,
   defaultTiming,
+  describePlan,
   describeSetup,
   effectiveTiming,
   formatCountdown,
   formatCountUp,
   formatDescription,
   phaseWord,
+  planIssue,
   roundCaption,
   roundCount,
+  sanitizePlan,
   setupFields,
   setupValueLabel,
   timerFormats,
   timerMode,
+  timerSeconds,
   timerTitle,
   timingOverrides,
   type Phase,
+  type PlanStep,
   type Program,
   type TimerMode,
 } from "@/lib/interval";
 
 const restChips = [30, 60, 90, 120];
 const soundKey = "forma-timer-sound";
+const freeKey = "forma-timer-free";
+const formatChoices = [
+  { id: "Timer", label: "Timer" },
+  { id: "Własny", label: "Własny" },
+  ...timerFormats,
+];
 
 type Status = "setup" | "running" | "paused" | "done";
 type Cue = "prepare" | "work" | "rest" | "tick" | "done";
@@ -143,6 +158,7 @@ type SaveValue = {
   workSec: number | null;
   restSec: number | null;
   prepareSec: number | null;
+  plan: PlanStep[] | null;
 };
 
 type TimingDraft = {
@@ -150,6 +166,18 @@ type TimingDraft = {
   workSec: number;
   restSec: number;
   prepareSec: number;
+  timerSec: number;
+  plan: DraftStep[];
+};
+
+type DraftKind = "prepare" | "work" | "rest" | "timer" | "stopwatch" | "repeat";
+
+type DraftStep = {
+  id: string;
+  kind: DraftKind;
+  sec: number;
+  count: number;
+  steps: DraftStep[];
 };
 
 export function IntervalTimer({
@@ -157,11 +185,13 @@ export function IntervalTimer({
   ...props
 }: {
   open: boolean;
+  standalone?: boolean;
   format?: string;
   sets: string;
   workSec?: number;
   restSec?: number;
   prepareSec?: number;
+  plan?: PlanStep[];
   exercises: string[];
   descriptions?: string[];
   onClose: () => void;
@@ -172,34 +202,43 @@ export function IntervalTimer({
 }
 
 function TimerScreen({
+  standalone = false,
   format,
   sets,
   workSec: savedWork,
   restSec: savedRest,
   prepareSec: savedPrepare,
+  plan: savedPlan,
   exercises,
   descriptions = [],
   onClose,
   onSave,
 }: {
+  standalone?: boolean;
   format?: string;
   sets: string;
   workSec?: number;
   restSec?: number;
   prepareSec?: number;
+  plan?: PlanStep[];
   exercises: string[];
   descriptions?: string[];
   onClose: () => void;
   onSave: (value: SaveValue) => Promise<void>;
 }) {
+  const memory = standalone ? readFreeTimer() : null;
   const initial = effectiveTiming(format, { workSec: savedWork, restSec: savedRest, prepareSec: savedPrepare });
-  const [activeFormat, setActiveFormat] = useState(format);
+  const initialPlan = fromPlan(format === "Własny" ? (sanitizePlan(savedPlan) ?? defaultPlan()) : (memory?.plan ?? defaultPlan()));
+  const initialTimer = format === "Timer" ? timerSeconds(savedWork) : (memory?.timerSec ?? timerSeconds(undefined));
+  const [activeFormat, setActiveFormat] = useState(format ?? memory?.format);
   const mode = timerMode(activeFormat);
   const fields = setupFields(activeFormat);
   const [count, setCount] = useState(() => roundCount(sets, format));
   const [workSec, setWorkSec] = useState(initial.workSec);
   const [restSec, setRestSec] = useState(initial.restSec);
   const [prepareSec, setPrepareSec] = useState(initial.prepareSec);
+  const [timerSec, setTimerSec] = useState(initialTimer);
+  const [plan, setPlan] = useState(initialPlan);
   const [program, setProgram] = useState<Program | null>(null);
   const [view, setView] = useState<View>(idleView);
   const [laps, setLaps] = useState(0);
@@ -223,7 +262,16 @@ function TimerScreen({
   const toneName: ToneName = status === "setup" ? "setup" : status === "done" ? "done" : (phase?.kind ?? "work");
   const tone = tones[toneName];
   const caption = phase ? roundCaption(activeFormat) : "";
-  const spoken = status === "done" ? "Koniec" : phase ? phaseWord(activeFormat, phase.kind) : "";
+  const spoken = status === "done" ? "Koniec" : phase?.label ? phase.label : phase ? phaseWord(activeFormat, phase.kind) : "";
+  const customSteps = mode === "custom" ? toPlan(plan) : null;
+  const customIssue = customSteps ? planIssue(customSteps) : null;
+  const closeRef = useRef(onClose);
+  closeRef.current = () => {
+    if (standalone && (activeFormat === "Timer" || activeFormat === "Własny")) {
+      writeFreeTimer({ format: activeFormat, timerSec, plan: toPlan(plan) });
+    }
+    onClose();
+  };
   const listedExercise = mode === "stopwatch" ? exercises[splits.length] : phase?.exerciseName;
   const listedDescription = listedExercise ? descriptionFor(listedExercise, exercises, descriptions) : "";
 
@@ -271,7 +319,7 @@ function TimerScreen({
   function chooseFormat(nextId: string) {
     const currentId = activeFormat && activeFormat !== "seria" ? activeFormat : "seria";
     if (nextId === currentId) return;
-    drafts.current[currentId] = { count, workSec, restSec, prepareSec };
+    drafts.current[currentId] = { count, workSec, restSec, prepareSec, timerSec, plan: cloneDraft(plan) };
     const chosen = nextId === "seria" ? undefined : nextId;
     setActiveFormat(chosen);
     const draft = drafts.current[nextId];
@@ -280,6 +328,8 @@ function TimerScreen({
       setWorkSec(draft.workSec);
       setRestSec(draft.restSec);
       setPrepareSec(draft.prepareSec);
+      setTimerSec(draft.timerSec);
+      setPlan(cloneDraft(draft.plan));
       return;
     }
     const savedId = format && format !== "seria" ? format : "seria";
@@ -288,6 +338,8 @@ function TimerScreen({
       setWorkSec(initial.workSec);
       setRestSec(initial.restSec);
       setPrepareSec(initial.prepareSec);
+      setTimerSec(initialTimer);
+      setPlan(cloneDraft(initialPlan));
       return;
     }
     const preset = defaultTiming(chosen);
@@ -295,28 +347,51 @@ function TimerScreen({
     setWorkSec(preset.workSec);
     setRestSec(preset.restSec);
     setPrepareSec(preset.prepareSec);
+    if (nextId === "Timer") setTimerSec(timerSeconds(undefined));
+    if (nextId === "Własny") setPlan(fromPlan(defaultPlan()));
   }
 
   async function start() {
     if (saving) return;
-    const built = buildProgram({ format: activeFormat, sets: String(count), timing, exercises });
-    if (built.phases.length === 0) return;
+    const steps = toPlan(plan);
+    const built =
+      activeFormat === "Timer"
+        ? buildTimerProgram(timerSec)
+        : activeFormat === "Własny"
+          ? buildCustomProgram(steps, exercises)
+          : buildProgram({ format: activeFormat, sets: String(count), timing, exercises });
+    if (!built || built.phases.length === 0) {
+      setError(activeFormat === "Własny" ? (planIssue(steps) ?? "Ułóż sekwencję jeszcze raz.") : null);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await onSave({
-        sets: built.mode === "stopwatch" ? null : String(built.count),
-        format: activeFormat && activeFormat !== "seria" ? activeFormat : null,
-        ...timingOverrides(activeFormat, built.timing),
-      });
+      if (activeFormat === "Timer") {
+        await onSave({ sets, format: "Timer", workSec: built.timing.workSec, restSec: null, prepareSec: null, plan: null });
+      } else if (activeFormat === "Własny") {
+        await onSave({ sets, format: "Własny", workSec: null, restSec: null, prepareSec: null, plan: steps });
+      } else {
+        await onSave({
+          sets: built.mode === "stopwatch" ? null : String(built.count),
+          format: activeFormat && activeFormat !== "seria" ? activeFormat : null,
+          ...timingOverrides(activeFormat, built.timing),
+          plan: null,
+        });
+      }
     } catch (cause) {
       setError(errorText(cause));
       setSaving(false);
       return;
     }
-    setWorkSec(built.timing.workSec);
-    setRestSec(built.timing.restSec);
-    setPrepareSec(built.timing.prepareSec);
+    if (activeFormat !== "Timer" && activeFormat !== "Własny") {
+      setWorkSec(built.timing.workSec);
+      setRestSec(built.timing.restSec);
+      setPrepareSec(built.timing.prepareSec);
+    }
+    if (standalone && (activeFormat === "Timer" || activeFormat === "Własny")) {
+      writeFreeTimer({ format: activeFormat, timerSec, plan: steps });
+    }
     setSaving(false);
     const nowMs = clockNow();
     programRef.current = built;
@@ -400,7 +475,7 @@ function TimerScreen({
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        closeRef.current();
         return;
       }
       if (event.key === " " && target?.tagName !== "BUTTON") {
@@ -418,7 +493,7 @@ function TimerScreen({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
     };
-  }, [onClose]);
+  }, []);
 
   useEffect(() => {
     if (status === "done") return;
@@ -478,7 +553,7 @@ function TimerScreen({
             <IconButton label={sound ? "Wyłącz dźwięk" : "Włącz dźwięk"} pressed={!sound} muted={!sound} onClick={toggleSound}>
               <SoundIcon on={sound} />
             </IconButton>
-            <IconButton label="Zamknij" onClick={onClose}>
+            <IconButton label="Zamknij" onClick={() => closeRef.current()}>
               <CloseIcon />
             </IconButton>
           </div>
@@ -489,25 +564,31 @@ function TimerScreen({
         </p>
 
         {status === "setup" ? (
-          <Setup
-            format={activeFormat}
-            mode={mode}
-            fields={fields}
-            count={count}
-            workSec={workSec}
-            restSec={restSec}
-            prepareSec={prepareSec}
-            exercises={exercises}
-            muted={tone.muted}
-            error={error}
-            onCount={setCount}
-            onWork={(next) => {
-              setWorkSec(next);
-              if (mode === "window") setRestSec((current) => (current >= next ? Math.max(0, next - 1) : current));
-            }}
-            onRest={setRestSec}
-            onPrepare={setPrepareSec}
-          />
+          mode === "custom" ? (
+            <PlanEditor steps={plan} muted={tone.muted} error={error ?? customIssue} onChange={setPlan} />
+          ) : mode === "timer" ? (
+            <TimerSetup seconds={timerSec} muted={tone.muted} error={error} onChange={setTimerSec} />
+          ) : (
+            <Setup
+              format={activeFormat}
+              mode={mode}
+              fields={fields}
+              count={count}
+              workSec={workSec}
+              restSec={restSec}
+              prepareSec={prepareSec}
+              exercises={exercises}
+              muted={tone.muted}
+              error={error}
+              onCount={setCount}
+              onWork={(next) => {
+                setWorkSec(next);
+                if (mode === "window") setRestSec((current) => (current >= next ? Math.max(0, next - 1) : current));
+              }}
+              onRest={setRestSec}
+              onPrepare={setPrepareSec}
+            />
+          )
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <div className="flex flex-1 flex-col items-center justify-center py-4">
@@ -535,7 +616,13 @@ function TimerScreen({
               ) : null}
               <div className="relative mt-3 grid place-items-center">
                 <Ring
-                  progress={phase && !phase.open && phase.durationMs > 0 ? 1 - remaining / phase.durationMs : 0}
+                  progress={
+                    phase && !phase.open && phase.durationMs > 0
+                      ? phase.countUp
+                        ? Math.min(1, elapsed / phase.durationMs)
+                        : 1 - remaining / phase.durationMs
+                      : 0
+                  }
                   open={!!phase?.open}
                   urgent={urgent}
                   color={tone.ring}
@@ -552,9 +639,18 @@ function TimerScreen({
                   </p>
                 </div>
               </div>
-              {caption && phase ? (
+              {mode === "custom" && phase && phase.totalRounds > 1 ? (
+                <p className="mt-3 text-sm font-semibold uppercase tracking-[0.16em]" style={{ color: tone.muted }}>
+                  Runda {phase.round} / {phase.totalRounds}
+                </p>
+              ) : caption && phase ? (
                 <p className="mt-3 text-sm font-semibold uppercase tracking-[0.16em]" style={{ color: tone.muted }}>
                   {caption} {phase.round} / {phase.totalRounds}
+                </p>
+              ) : null}
+              {mode === "custom" && phase?.groupTotal && phase.groupTotal > 1 ? (
+                <p className="mt-1 text-sm font-semibold uppercase tracking-[0.16em]" style={{ color: tone.muted }}>
+                  Obieg {phase.groupRound} / {phase.groupTotal}
                 </p>
               ) : null}
               {listedExercise ? (
@@ -604,7 +700,7 @@ function TimerScreen({
           {status === "setup" ? (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || !!customIssue}
               onClick={() => void start()}
               className="h-14 w-full rounded-full bg-gold-bright text-lg font-semibold text-pine-deep outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright disabled:opacity-60"
             >
@@ -738,11 +834,182 @@ function Setup({
   );
 }
 
+function TimerSetup({
+  seconds,
+  muted,
+  error,
+  onChange,
+}: {
+  seconds: number;
+  muted: string;
+  error: string | null;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4">
+      <p className="text-sm" style={{ color: muted }}>
+        Odliczanie {clockLabel(seconds)}
+      </p>
+      <div className="mt-4 rounded-3xl bg-white/10 px-4">
+        <Stepper label="Czas" value={seconds} min={1} max={3599} step={5} display={clockLabel(seconds)} onChange={onChange} />
+      </div>
+      {error ? <p className="mt-3 text-sm text-gold-bright">{error}</p> : null}
+    </div>
+  );
+}
+
+function PlanEditor({
+  steps,
+  muted,
+  error,
+  onChange,
+}: {
+  steps: DraftStep[];
+  muted: string;
+  error: string | null;
+  onChange: (steps: DraftStep[]) => void;
+}) {
+  const summary = describePlan(toPlan(steps));
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4">
+      <p className="text-sm" style={{ color: muted }}>
+        {summary || "Dodaj pierwszy krok."}
+      </p>
+      <div className="mt-4 rounded-3xl bg-white/10 px-4 py-1">
+        <StepList steps={steps} depth={0} onChange={onChange} />
+      </div>
+      {error ? <p className="mt-3 text-sm text-gold-bright">{error}</p> : null}
+    </div>
+  );
+}
+
+function StepList({ steps, depth, onChange }: { steps: DraftStep[]; depth: number; onChange: (steps: DraftStep[]) => void }) {
+  return (
+    <div className={depth > 0 ? "mb-2 ml-3 border-l border-white/20 pl-3" : ""}>
+      {steps.map((step, index) => (
+        <StepRow
+          key={step.id}
+          step={step}
+          depth={depth}
+          canUp={index > 0}
+          canDown={index < steps.length - 1}
+          onChange={(next) => onChange(steps.map((item, itemIndex) => (itemIndex === index ? next : item)))}
+          onRemove={() => onChange(steps.filter((_, itemIndex) => itemIndex !== index))}
+          onMove={(direction) => onChange(moveDraft(steps, index, direction))}
+        />
+      ))}
+      <AddCondition depth={depth} onAdd={(kind) => onChange([...steps, newDraft(kind)])} />
+    </div>
+  );
+}
+
+function StepRow({
+  step,
+  depth,
+  canUp,
+  canDown,
+  onChange,
+  onRemove,
+  onMove,
+}: {
+  step: DraftStep;
+  depth: number;
+  canUp: boolean;
+  canDown: boolean;
+  onChange: (step: DraftStep) => void;
+  onRemove: () => void;
+  onMove: (direction: -1 | 1) => void;
+}) {
+  const min = step.kind === "work" || step.kind === "stopwatch" ? 0 : 1;
+  const value = step.kind === "repeat" ? step.count : step.sec;
+  const max = step.kind === "repeat" ? 99 : 3599;
+  return (
+    <div className="border-t border-white/10 py-3 first:border-t-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 text-sm font-medium">{draftLabel(step.kind)}</span>
+        <div className="flex shrink-0 items-center gap-1">
+          <StepButton label={`Wyżej: ${draftLabel(step.kind)}`} disabled={!canUp} onClick={() => onMove(-1)}>
+            ↑
+          </StepButton>
+          <StepButton label={`Niżej: ${draftLabel(step.kind)}`} disabled={!canDown} onClick={() => onMove(1)}>
+            ↓
+          </StepButton>
+          <StepButton label={`Usuń: ${draftLabel(step.kind)}`} disabled={false} onClick={onRemove}>
+            ×
+          </StepButton>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-end gap-2">
+        <StepButton
+          label={`Mniej: ${draftLabel(step.kind)}`}
+          disabled={value <= min}
+          onClick={() => onChange(step.kind === "repeat" ? { ...step, count: clamp(value - 1, min, max) } : { ...step, sec: clamp(value - 5, min, max) })}
+        >
+          −
+        </StepButton>
+        <span className="w-[5.75rem] text-center text-lg font-semibold tabular-nums">{draftDisplay(step)}</span>
+        <StepButton
+          label={`Więcej: ${draftLabel(step.kind)}`}
+          disabled={value >= max}
+          onClick={() => onChange(step.kind === "repeat" ? { ...step, count: clamp(value + 1, min, max) } : { ...step, sec: clamp(value + 5, min, max) })}
+        >
+          +
+        </StepButton>
+      </div>
+      {step.kind === "repeat" ? (
+        <div className="mt-2">
+          <StepList steps={step.steps} depth={depth + 1} onChange={(next) => onChange({ ...step, steps: next })} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AddCondition({ depth, onAdd }: { depth: number; onAdd: (kind: DraftKind) => void }) {
+  const [open, setOpen] = useState(false);
+  const options: { kind: DraftKind; label: string }[] = [
+    { kind: "prepare", label: "Przygotowanie" },
+    { kind: "work", label: "Praca" },
+    { kind: "rest", label: "Przerwa" },
+    { kind: "stopwatch", label: "Stoper" },
+    { kind: "timer", label: "Minutnik" },
+    ...(depth < 2 ? [{ kind: "repeat" as const, label: "Powtórz" }] : []),
+  ];
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="my-2 h-11 w-full rounded-full bg-white/10 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
+      >
+        Dodaj warunek
+      </button>
+    );
+  }
+  return (
+    <div className="my-2 flex flex-wrap gap-2">
+      {options.map((option) => (
+        <button
+          key={option.kind}
+          type="button"
+          onClick={() => {
+            onAdd(option.kind);
+            setOpen(false);
+          }}
+          className="h-10 rounded-full bg-white/15 px-3 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function FormatBadges({ format, onFormat }: { format?: string; onFormat: (id: string) => void }) {
   const selectedId = format && format !== "seria" ? format : "seria";
   return (
-    <div role="group" aria-label="Rodzaj" className="mt-4 flex h-20 shrink-0 flex-wrap content-start gap-2 overflow-hidden">
-      {timerFormats.map((kind) => {
+    <div role="group" aria-label="Rodzaj" className="mt-4 flex shrink-0 gap-2 overflow-x-auto pb-1">
+      {formatChoices.map((kind) => {
         const selected = selectedId === kind.id;
         return (
           <button
@@ -993,7 +1260,7 @@ function CloseIcon() {
 
 function clockFace(status: Status, phase: Phase | undefined, remaining: number, elapsed: number, totalMs: number) {
   if (status === "done") return { text: formatCountUp(totalMs), tenths: null as string | null, second: 0 };
-  if (!phase || phase.open) return { text: formatCountUp(elapsed), tenths: null, second: Math.floor(elapsed / 1000) };
+  if (!phase || phase.open || phase.countUp) return { text: formatCountUp(elapsed), tenths: null, second: Math.floor(elapsed / 1000) };
   return formatCountdown(remaining);
 }
 
@@ -1029,6 +1296,102 @@ function readSound() {
   } catch {
     return true;
   }
+}
+
+function readFreeTimer(): { format: "Timer" | "Własny"; timerSec: number; plan: PlanStep[] } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(freeKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { format?: unknown; timerSec?: unknown; plan?: unknown };
+    if (parsed.format !== "Timer" && parsed.format !== "Własny") return null;
+    const plan = sanitizePlan(parsed.plan) ?? defaultPlan();
+    return { format: parsed.format, timerSec: timerSeconds(typeof parsed.timerSec === "number" ? parsed.timerSec : undefined), plan };
+  } catch {
+    return null;
+  }
+}
+
+function writeFreeTimer(value: { format: "Timer" | "Własny"; timerSec: number; plan: PlanStep[] }) {
+  try {
+    window.localStorage.setItem(freeKey, JSON.stringify(value));
+  } catch {
+    /* The timer still runs when storage is blocked. */
+  }
+}
+
+const draftLabels: Record<DraftKind, string> = {
+  prepare: "Przygotowanie",
+  work: "Praca",
+  rest: "Przerwa",
+  stopwatch: "Stoper",
+  timer: "Minutnik",
+  repeat: "Powtórz",
+};
+
+function draftLabel(kind: DraftKind) {
+  return draftLabels[kind];
+}
+
+function draftDisplay(step: DraftStep) {
+  if (step.kind === "repeat") return `${step.count}×`;
+  if ((step.kind === "work" || step.kind === "stopwatch") && step.sec <= 0) return "bez limitu";
+  return clockLabel(step.sec);
+}
+
+function newDraft(kind: DraftKind): DraftStep {
+  const sec = kind === "prepare" ? 10 : kind === "work" ? 40 : kind === "rest" ? 20 : kind === "timer" ? 60 : 0;
+  return { id: draftId(), kind, sec, count: kind === "repeat" ? 3 : 1, steps: [] };
+}
+
+function draftId() {
+  return `d-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function fromPlan(steps: PlanStep[]): DraftStep[] {
+  return steps.map((step) => {
+    if (step.kind === "repeat") {
+      return { id: draftId(), kind: "repeat", sec: 0, count: step.count, steps: fromPlan(step.steps as PlanStep[]) };
+    }
+    return { id: draftId(), kind: step.kind, sec: step.sec, count: 1, steps: [] };
+  });
+}
+
+function toPlan(steps: DraftStep[]): PlanStep[] {
+  return steps.map((step) => {
+    if (step.kind !== "repeat") return { kind: step.kind, sec: clampStepSec(step) };
+    return {
+      kind: "repeat",
+      count: clamp(step.count, 1, 99),
+      steps: step.steps.map((child) => {
+        if (child.kind !== "repeat") return { kind: child.kind, sec: clampStepSec(child) };
+        return {
+          kind: "repeat" as const,
+          count: clamp(child.count, 1, 99),
+          steps: child.steps.filter((nested) => nested.kind !== "repeat").map((nested) => ({ kind: nested.kind as Exclude<DraftKind, "repeat">, sec: clampStepSec(nested) })),
+        };
+      }),
+    };
+  });
+}
+
+function clampStepSec(step: DraftStep) {
+  const min = step.kind === "work" || step.kind === "stopwatch" ? 0 : 1;
+  return clamp(step.sec, min, 3599);
+}
+
+function cloneDraft(steps: DraftStep[]): DraftStep[] {
+  return steps.map((step) => ({ ...step, steps: cloneDraft(step.steps) }));
+}
+
+function moveDraft(steps: DraftStep[], index: number, direction: -1 | 1) {
+  const next = index + direction;
+  if (next < 0 || next >= steps.length) return steps;
+  const copy = steps.slice();
+  const [item] = copy.splice(index, 1);
+  if (!item) return steps;
+  copy.splice(next, 0, item);
+  return copy;
 }
 
 type Beeper = {

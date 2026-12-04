@@ -12,7 +12,7 @@ import { useRegisterTimer } from "@/components/timer-nav";
 import { Button, Drawer } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, errorText } from "@/lib/format";
-import { timerTitle, timingDetail, type Timing } from "@/lib/interval";
+import { describePlan, timerTitle, timingDetail, type PlanStep, type Timing } from "@/lib/interval";
 import type { ExampleExercise, MuscleId, MuscleOption, TrainingBlock, TrainingItem, TrainingSession, TrainingSlot } from "@/lib/training-model";
 
 export const weekdays = [
@@ -68,6 +68,8 @@ export const seriesKinds = [
   { id: "For Time", label: "For Time", detail: "jak najszybciej" },
   { id: "E2MOM", label: "E2MOM", detail: "co 2 min" },
   { id: "Chipper", label: "Chipper", detail: "jedna runda, od góry" },
+  { id: "Timer", label: "Timer", detail: "odliczanie" },
+  { id: "Własny", label: "Własny", detail: "własna sekwencja" },
 ] as const;
 
 const defaultSeriesKind = "Obwód";
@@ -77,7 +79,11 @@ export function blockKindLabel(sets: string, format?: string) {
   return setsWord(sets);
 }
 
-export function blockTiming(format?: string, timing?: Partial<Timing>) {
+export function blockTiming(format?: string, timing?: Partial<Timing> & { plan?: PlanStep[] }) {
+  if (format === "Własny") {
+    const text = timing?.plan && timing.plan.length > 0 ? describePlan(timing.plan) : "własna sekwencja";
+    return text.length > 90 ? `${text.slice(0, 87)}…` : text;
+  }
   const preset = seriesKinds.find((kind) => kind.id === format)?.detail ?? "";
   return timingDetail(format, timing, preset);
 }
@@ -312,6 +318,7 @@ function ExercisePackage({
         workSec: null,
         restSec: null,
         prepareSec: null,
+        plan: null,
       });
       setKindOpen(false);
     } catch (cause) {
@@ -440,6 +447,7 @@ function ExercisePackage({
         workSec={block.workSec}
         restSec={block.restSec}
         prepareSec={block.prepareSec}
+        plan={block.plan}
         exercises={block.items.map((item) => item.name)}
         descriptions={block.items.map((item) => exerciseDescription(item, library))}
         onClose={() => setTimerOpen(false)}
@@ -451,6 +459,7 @@ function ExercisePackage({
             workSec: value.workSec,
             restSec: value.restSec,
             prepareSec: value.prepareSec,
+            plan: value.plan,
           });
         }}
       />

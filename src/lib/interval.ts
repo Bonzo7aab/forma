@@ -1,4 +1,4 @@
-export type TimerMode = "sets" | "intervals" | "window" | "countdown" | "stopwatch";
+export type TimerMode = "sets" | "intervals" | "window" | "countdown" | "stopwatch" | "timer" | "custom";
 
 export type Timing = {
   workSec: number;
@@ -13,10 +13,33 @@ export type Phase = {
   kind: PhaseKind;
   durationMs: number;
   open: boolean;
+  countUp?: boolean;
   round: number;
   totalRounds: number;
+  groupRound?: number;
+  groupTotal?: number;
+  label?: string;
   exerciseName?: string;
 };
+
+export type TimedStep = {
+  kind: "prepare" | "work" | "rest" | "timer" | "stopwatch";
+  sec: number;
+};
+
+export type NestedRepeat = {
+  kind: "repeat";
+  count: number;
+  steps: TimedStep[];
+};
+
+export type PlanStep =
+  | TimedStep
+  | {
+      kind: "repeat";
+      count: number;
+      steps: Array<TimedStep | NestedRepeat>;
+    };
 
 export type Program = {
   phases: Phase[];
@@ -37,6 +60,10 @@ export function timerMode(format?: string): TimerMode {
       return "window";
     case "AMRAP":
       return "countdown";
+    case "Timer":
+      return "timer";
+    case "Własny":
+      return "custom";
     case "For Time":
     case "Chipper":
       return "stopwatch";
@@ -59,6 +86,8 @@ export function defaultTiming(format?: string): Timing {
     case "For Time":
     case "Chipper":
       return { workSec: 0, restSec: 0, prepareSec: 10 };
+    case "Timer":
+      return { workSec: 300, restSec: 0, prepareSec: 0 };
     default:
       return { workSec: 0, restSec: 90, prepareSec: 5 };
   }
@@ -99,6 +128,8 @@ export function setupFields(format?: string) {
   if (mode === "intervals") return { countLabel: "Rundy", workLabel: "Praca", restLabel: "Przerwa", restChips: false };
   if (mode === "window") return { countLabel: "Minuty", workLabel: "Okno", restLabel: "Przerwa na końcu", restChips: false };
   if (mode === "countdown") return { countLabel: "Minuty", workLabel: null, restLabel: null, restChips: false };
+  if (mode === "timer") return { countLabel: null, workLabel: "Czas", restLabel: null, restChips: false };
+  if (mode === "custom") return { countLabel: null, workLabel: null, restLabel: null, restChips: false };
   return { countLabel: null, workLabel: "Limit", restLabel: null, restChips: false };
 }
 
@@ -124,6 +155,7 @@ export function describeSetup(format: string | undefined, timing: Timing, count:
 }
 
 export function timingDetail(format: string | undefined, saved: Partial<Timing> | undefined, presetDetail: string) {
+  if (format === "Timer") return clockLabel(timerSeconds(saved?.workSec));
   const defaults = defaultTiming(format);
   const timing = effectiveTiming(format, saved);
   const custom = timing.workSec !== defaults.workSec || timing.restSec !== defaults.restSec;
@@ -138,6 +170,7 @@ export function phaseWord(format: string | undefined, kind: PhaseKind | "done") 
   const mode = timerMode(format);
   if (mode === "sets") return "Seria";
   if (mode === "countdown") return "AMRAP";
+  if (mode === "timer") return "Timer";
   if (mode === "stopwatch") return format === "Chipper" ? "Chipper" : "Czas";
   return "Praca";
 }
@@ -182,6 +215,10 @@ export function formatDescription(format?: string) {
       return "Ukończ ćwiczenia jak najszybciej. Stoper liczy czas od startu do końca.";
     case "Chipper":
       return "Jedna runda od góry listy. Kończysz ćwiczenie i przechodzisz do następnego.";
+    case "Timer":
+      return "Proste odliczanie. Ustaw czas i startuj — licznik schodzi do zera.";
+    case "Własny":
+      return "Ułóż własną sekwencję: praca, przerwa, stoper, minutnik i powtórzenia, także jedno w drugim.";
     default:
       return "Kilka podejść tego samego bloku. Po pracy jest przerwa, potem kolejna seria.";
   }
@@ -372,4 +409,206 @@ function spanPhrase(seconds: number) {
 function finiteSec(value: number | undefined, fallback: number, max: number) {
   if (value === undefined || !Number.isInteger(value) || value < 0 || value > max) return fallback;
   return value;
+}
+
+const maxPhases = 500;
+const maxSteps = 24;
+const timedKinds = new Set<TimedStep["kind"]>(["prepare", "work", "rest", "timer", "stopwatch"]);
+
+export function defaultPlan(): PlanStep[] {
+  return [{ kind: "stopwatch", sec: 0 }];
+}
+
+export function timerSeconds(value: number | undefined) {
+  return Math.max(1, finiteSec(value, 300, 3599));
+}
+
+export function planIssue(steps: PlanStep[]): string | null {
+  if (!Array.isArray(steps) || steps.length === 0) return "Dodaj choć jeden krok.";
+  try {
+    measure(steps, 0);
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Ułóż sekwencję jeszcze raz.";
+  }
+}
+
+export function sanitizePlan(value: unknown): PlanStep[] | null {
+  const steps = normalizeList(value, 0);
+  if (!steps) return null;
+  return planIssue(steps) ? null : steps;
+}
+
+export function describePlan(steps: PlanStep[]) {
+  return steps.map(describeStep).filter(Boolean).join(" · ");
+}
+
+export function buildTimerProgram(seconds: number): Program {
+  const duration = timerSeconds(seconds);
+  return {
+    phases: [
+      {
+        id: "timer",
+        kind: "work",
+        durationMs: duration * 1000,
+        open: false,
+        round: 1,
+        totalRounds: 1,
+        label: "Timer",
+      },
+    ],
+    mode: "timer",
+    count: 1,
+    timing: { workSec: duration, restSec: 0, prepareSec: 0 },
+  };
+}
+
+export function buildCustomProgram(steps: PlanStep[], exercises: string[]): Program | null {
+  if (planIssue(steps)) return null;
+  const phases = flattenPlan(steps, exercises);
+  if (phases.length === 0) return null;
+  return {
+    phases,
+    mode: "custom",
+    count: 1,
+    timing: { workSec: 0, restSec: 0, prepareSec: 0 },
+  };
+}
+
+export function flattenPlan(steps: PlanStep[], exercises: string[]): Phase[] {
+  if (planIssue(steps)) return [];
+  const names = exercises.map((name) => name.trim()).filter(Boolean);
+  let nameIndex = 0;
+  let sequence = 0;
+  const phases: Phase[] = [];
+
+  const nextName = (kind: TimedStep["kind"]) => {
+    if (kind === "prepare" || kind === "rest" || names.length === 0) return undefined;
+    const name = names[nameIndex % names.length];
+    nameIndex += 1;
+    return name;
+  };
+
+  const pushTimed = (step: TimedStep, frame: Frame) => {
+    const exerciseName = nextName(step.kind);
+    const group = frame.groupTotal && frame.groupTotal > 1 ? { groupRound: frame.groupRound, groupTotal: frame.groupTotal } : {};
+    const countUp = step.kind === "stopwatch" || (step.kind === "work" && step.sec <= 0);
+    const open = countUp && step.sec <= 0;
+    phases.push({
+      id: `c-${sequence}`,
+      kind: step.kind === "prepare" ? "prepare" : step.kind === "rest" ? "rest" : "work",
+      durationMs: open ? 0 : step.sec * 1000,
+      open,
+      ...(countUp ? { countUp: true } : {}),
+      round: frame.round,
+      totalRounds: frame.totalRounds,
+      ...group,
+      label: stepLabel(step.kind),
+      ...(exerciseName ? { exerciseName } : {}),
+    });
+    sequence += 1;
+  };
+
+  const walk = (list: ReadonlyArray<PlanStep | NestedRepeat>, frame: Frame) => {
+    for (const step of list) {
+      if (step.kind === "repeat") {
+        for (let round = 1; round <= step.count; round += 1) {
+          const next: Frame =
+            frame.depth === 0
+              ? { round, totalRounds: step.count, depth: 1 }
+              : { round, totalRounds: step.count, groupRound: frame.round, groupTotal: frame.totalRounds, depth: 2 };
+          walk(step.steps, next);
+        }
+        continue;
+      }
+      pushTimed(step, frame);
+    }
+  };
+
+  walk(steps, { round: 1, totalRounds: 1, depth: 0 });
+  return phases;
+}
+
+type Frame = {
+  round: number;
+  totalRounds: number;
+  groupRound?: number;
+  groupTotal?: number;
+  depth: number;
+};
+
+type LooseStep = {
+  kind?: unknown;
+  sec?: unknown;
+  count?: unknown;
+  steps?: unknown;
+};
+
+function measure(list: ReadonlyArray<PlanStep | NestedRepeat | LooseStep> | undefined, depth: number) {
+  if (!list || list.length === 0) throw new Error("Uzupełnij puste powtórzenia.");
+  if (list.length > maxSteps) throw new Error("Za dużo kroków.");
+  let total = 0;
+  for (const step of list) {
+    if (step.kind === "repeat") {
+      if (depth >= 2) throw new Error("Powtórzenie może mieć tylko jeden poziom wewnątrz.");
+      if (typeof step.count !== "number" || !Number.isInteger(step.count) || step.count < 1 || step.count > maxRounds) {
+        throw new Error("Liczba powtórzeń musi być od 1 do 99.");
+      }
+      const children = "steps" in step ? step.steps : undefined;
+      total += measure(children as LooseStep[] | undefined, depth + 1) * step.count;
+    } else if (step.kind === "prepare" || step.kind === "work" || step.kind === "rest" || step.kind === "timer" || step.kind === "stopwatch") {
+      if (!validSec(step.kind, step.sec)) throw new Error("Czas kroku jest poza zakresem.");
+      total += 1;
+    } else {
+      throw new Error("Nieznany krok.");
+    }
+    if (total > maxPhases) throw new Error("Za dużo faz w tej sekwencji.");
+  }
+  return total;
+}
+
+function validSec(kind: unknown, sec: unknown): sec is number {
+  if (typeof sec !== "number" || !Number.isInteger(sec) || sec > 3599) return false;
+  if (kind === "work" || kind === "stopwatch") return sec >= 0;
+  return sec >= 1;
+}
+
+function normalizeList(value: unknown, depth: number): PlanStep[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxSteps) return null;
+  const steps: PlanStep[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return null;
+    const step = item as LooseStep;
+    if (step.kind === "repeat") {
+      if (depth >= 2) return null;
+      if (typeof step.count !== "number" || !Number.isInteger(step.count) || step.count < 1 || step.count > maxRounds) return null;
+      const inner = normalizeList(step.steps, depth + 1);
+      if (!inner) return null;
+      steps.push({ kind: "repeat", count: step.count, steps: inner as Array<TimedStep | NestedRepeat> });
+      continue;
+    }
+    if (typeof step.kind !== "string" || !timedKinds.has(step.kind as TimedStep["kind"]) || !validSec(step.kind, step.sec)) return null;
+    steps.push({ kind: step.kind as TimedStep["kind"], sec: step.sec });
+  }
+  return steps;
+}
+
+function describeStep(step: PlanStep | NestedRepeat | TimedStep): string {
+  if (step.kind === "repeat") {
+    const inner = step.steps.map(describeStep).filter(Boolean).join(", ");
+    return inner ? `${step.count}× (${inner})` : "";
+  }
+  if (step.kind === "stopwatch") return step.sec > 0 ? `stoper ${clockLabel(step.sec)}` : "stoper";
+  if (step.kind === "timer") return `minutnik ${clockLabel(step.sec)}`;
+  if (step.kind === "prepare") return `${step.sec}s gotowi`;
+  if (step.kind === "work") return step.sec > 0 ? `${step.sec}s praca` : "praca bez limitu";
+  return `${step.sec}s przerwa`;
+}
+
+function stepLabel(kind: TimedStep["kind"]) {
+  if (kind === "prepare") return "Gotowi";
+  if (kind === "rest") return "Przerwa";
+  if (kind === "timer") return "Minutnik";
+  if (kind === "stopwatch") return "Stoper";
+  return "Praca";
 }
