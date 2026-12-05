@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
@@ -397,9 +397,29 @@ function RemovePhoto({ photoId }: { photoId: Id<"groupImages"> }) {
   );
 }
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+const TAP_ZOOM = 2.75;
+
 function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }) {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [scale, setScale] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [live, setLive] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; scale: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
+  const moved = useRef(false);
+  const startedOnImage = useRef(false);
+  const keepOpen = useRef(false);
+  const view = useRef({ scale: 1, x: 0, y: 0 });
+
+  useEffect(() => {
+    view.current = { scale, x: offset.x, y: offset.y };
+  }, [offset.x, offset.y, scale]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -413,6 +433,109 @@ function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }
       document.body.style.overflow = previous;
     };
   }, [onClose]);
+
+  function clampOffset(nextScale: number, x: number, y: number) {
+    const node = stage.current;
+    if (!node || nextScale <= MIN_ZOOM) return { x: 0, y: 0 };
+    const maxX = (node.clientWidth * (nextScale - 1)) / 2;
+    const maxY = (node.clientHeight * (nextScale - 1)) / 2;
+    return {
+      x: Math.min(maxX, Math.max(-maxX, x)),
+      y: Math.min(maxY, Math.max(-maxY, y)),
+    };
+  }
+
+  function applyZoom(nextScale: number, originX: number, originY: number) {
+    const node = stage.current;
+    if (!node) return;
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextScale));
+    if (clamped <= MIN_ZOOM) {
+      view.current = { scale: MIN_ZOOM, x: 0, y: 0 };
+      setScale(MIN_ZOOM);
+      setOffset({ x: 0, y: 0 });
+      return;
+    }
+    const rect = node.getBoundingClientRect();
+    const localX = originX - (rect.left + rect.width / 2);
+    const localY = originY - (rect.top + rect.height / 2);
+    const ratio = clamped / view.current.scale;
+    const next = clampOffset(
+      clamped,
+      localX - (localX - view.current.x) * ratio,
+      localY - (localY - view.current.y) * ratio,
+    );
+    view.current = { scale: clamped, x: next.x, y: next.y };
+    setScale(clamped);
+    setOffset(next);
+  }
+
+  function onImage(target: EventTarget | null) {
+    return Boolean(frame.current && target instanceof Node && frame.current.contains(target));
+  }
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (pointers.current.size === 0) {
+      startedOnImage.current = onImage(event.target);
+      keepOpen.current = startedOnImage.current;
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    moved.current = false;
+    setLive(true);
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      pinch.current = { distance: Math.hypot(a.x - b.x, a.y - b.y), scale: view.current.scale };
+      drag.current = null;
+      return;
+    }
+    if (view.current.scale > MIN_ZOOM) {
+      drag.current = { x: event.clientX, y: event.clientY, ox: view.current.x, oy: view.current.y };
+    }
+  }
+
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 2 && pinch.current) {
+      const [a, b] = [...pointers.current.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (Math.abs(distance - pinch.current.distance) > 2) moved.current = true;
+      applyZoom(pinch.current.scale * (distance / Math.max(1, pinch.current.distance)), (a.x + b.x) / 2, (a.y + b.y) / 2);
+      return;
+    }
+    if (!drag.current || view.current.scale <= MIN_ZOOM) return;
+    const dx = event.clientX - drag.current.x;
+    const dy = event.clientY - drag.current.y;
+    if (Math.hypot(dx, dy) > 3) moved.current = true;
+    const next = clampOffset(view.current.scale, drag.current.ox + dx, drag.current.oy + dy);
+    view.current = { ...view.current, x: next.x, y: next.y };
+    setOffset(next);
+  }
+
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) {
+      const wasDragging = moved.current;
+      const hitImage = startedOnImage.current;
+      drag.current = null;
+      startedOnImage.current = false;
+      setLive(false);
+      if (!wasDragging && hitImage) {
+        if (view.current.scale > MIN_ZOOM) applyZoom(MIN_ZOOM, event.clientX, event.clientY);
+        else applyZoom(TAP_ZOOM, event.clientX, event.clientY);
+      }
+    } else if (pointers.current.size === 1 && view.current.scale > MIN_ZOOM) {
+      const point = [...pointers.current.values()][0];
+      drag.current = { x: point.x, y: point.y, ox: view.current.x, oy: view.current.y };
+    }
+  }
+
+  function onWheel(event: ReactWheelEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    applyZoom(view.current.scale * factor, event.clientX, event.clientY);
+  }
 
   async function download() {
     setDownloading(true);
@@ -428,42 +551,84 @@ function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex flex-col bg-ink/80"
-      onClick={onClose}
+      className="fixed inset-0 z-[80] bg-ink/88"
+      onClick={() => {
+        if (keepOpen.current) {
+          keepOpen.current = false;
+          return;
+        }
+        onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={`Zdjęcie z ${formatDate(photo.takenAt)}`}
     >
       <div
-        className="flex shrink-0 items-center justify-end gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3"
-        onClick={(event) => event.stopPropagation()}
+        ref={stage}
+        className={cn(
+          "absolute inset-0 touch-none overflow-hidden",
+          scale > MIN_ZOOM ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in",
+        )}
+        onClick={(event) => {
+          if (keepOpen.current || onImage(event.target)) event.stopPropagation();
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onWheel={onWheel}
       >
-        <button
-          type="button"
-          onClick={() => void download()}
-          disabled={downloading}
-          className="h-11 rounded-full bg-paper px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:opacity-60"
+        <div
+          ref={frame}
+          className="absolute top-1/2 left-1/2 will-change-transform"
+          style={{
+            transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
+            transition: live ? "none" : "transform 180ms ease-out",
+          }}
+          onClick={(event) => event.stopPropagation()}
         >
-          {downloading ? "Pobieranie…" : "Pobierz"}
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="h-11 rounded-full bg-paper px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
-        >
-          Zamknij
-        </button>
+          <img
+            src={photo.url}
+            alt=""
+            draggable={false}
+            className="block max-h-[min(86vh,54rem)] max-w-[min(92vw,54rem)] select-none object-contain"
+          />
+        </div>
       </div>
-      {downloadError ? (
-        <p className="px-4 pb-2 text-right text-sm text-gold-soft" role="alert" onClick={(event) => event.stopPropagation()}>
-          {downloadError}
-        </p>
-      ) : null}
-      <figure className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={(event) => event.stopPropagation()}>
-        <img src={photo.url} alt="" className="max-h-full max-w-full rounded-2xl object-contain" />
-        <figcaption className="text-sm text-paper">{formatDate(photo.takenAt)}</figcaption>
-      </figure>
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-4 pt-10 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        style={{ background: "linear-gradient(to top, rgba(28,25,21,0.78), transparent)" }}
+      >
+        <div className="pointer-events-auto flex flex-col items-start gap-2" onClick={(event) => event.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => void download()}
+            disabled={downloading}
+            aria-label={downloading ? "Pobieranie zdjęcia" : "Pobierz zdjęcie"}
+            className="inline-flex h-12 items-center gap-2.5 rounded-full border border-white/12 bg-[#f7f3ea]/95 px-4 text-sm font-medium tracking-wide text-ink shadow-[0_12px_30px_rgba(0,0,0,0.32)] outline-none backdrop-blur-md transition-[background-color,transform] hover:bg-paper active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:opacity-60"
+          >
+            <DownloadIcon />
+            <span>{downloading ? "Pobieranie…" : "Pobierz"}</span>
+          </button>
+          {downloadError ? (
+            <p className="max-w-[14rem] text-xs leading-4 text-gold-soft" role="alert">
+              {downloadError}
+            </p>
+          ) : null}
+        </div>
+        <p className="pointer-events-none pb-3.5 text-sm text-paper/75">{formatDate(photo.takenAt)}</p>
+      </div>
     </div>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M10 3.5v9" strokeLinecap="round" />
+      <path d="M6.5 9.5 10 13l3.5-3.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 15.5h12" strokeLinecap="round" />
+    </svg>
   );
 }
 
