@@ -92,17 +92,15 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
               Widzisz dane przykładowe. Administrator może je usunąć i wpisać prawdziwe pomiary.
             </p>
           ) : null}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div key={mode} className={cn("min-w-0", fadeTabs && "tab-fade")}>
-              {mode !== "zdjecia" ? (
-                <p className="text-xs uppercase tracking-[0.18em] text-gold">
-                  {mode === "osoba" ? "Przebieg osoby" : "Widok grupy"}
-                </p>
-              ) : null}
-              <h1 className={cn("font-serif text-4xl tracking-tight sm:text-5xl", mode !== "zdjecia" && "mt-2")}>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs uppercase tracking-[0.18em] text-gold">
+                {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia grupy" : "Widok grupy"}
+              </p>
+              <h1 className="mt-2 truncate font-serif text-4xl tracking-tight sm:text-5xl">
                 {mode === "osoba" && selected ? selected.name : mode === "zdjecia" ? "Zdjęcia" : data.groupName}
               </h1>
-              <p className="mt-2 text-sm text-muted">
+              <p className="mt-2 truncate text-sm text-muted">
                 {mode === "osoba"
                   ? `${selected?.group || "Bez grupy"} · ${measurementCount} ${pluralSessions(measurementCount)}`
                   : mode === "zdjecia"
@@ -133,24 +131,23 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
             </div>
           </div>
 
-          {mode === "osoba" ? (
-            <div className="mt-4 lg:hidden">
-              <AthleteFinder
-                data={data}
-                query={query}
-                onQuery={setQuery}
-                athletes={filtered}
-                selectedId={selected?.id ?? null}
-                mode={mode}
-                onChoose={(id) => {
-                  selectMode("osoba");
-                  chooseAthlete(id);
-                }}
-              />
-            </div>
-          ) : null}
-
-          <div key={mode} className={fadeTabs ? "tab-fade" : undefined}>
+          <div key={mode} className={cn("mt-8", fadeTabs && "tab-fade")}>
+            {mode === "osoba" ? (
+              <div className="mb-6 lg:hidden">
+                <AthleteFinder
+                  data={data}
+                  query={query}
+                  onQuery={setQuery}
+                  athletes={filtered}
+                  selectedId={selected?.id ?? null}
+                  mode={mode}
+                  onChoose={(id) => {
+                    selectMode("osoba");
+                    chooseAthlete(id);
+                  }}
+                />
+              </div>
+            ) : null}
             {mode === "grupa" ? (
               <GroupPhotoStrip token={token} groupName={data.groupName} onMore={() => selectMode("zdjecia")} />
             ) : null}
@@ -210,7 +207,7 @@ function AthleteFinder({
         className="h-11 w-full rounded-xl border border-line bg-card px-3 text-base outline-none focus:border-pine sm:text-sm"
         aria-label="Szukaj podopiecznego"
       />
-      {mode === "osoba" ? <AddPerson group={data.groupName} /> : null}
+      <AddPerson group={data.groupName} />
       <div
         className={cn(
           "mt-3 flex w-full min-w-0 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
@@ -356,7 +353,7 @@ function PersonView({
   }
 
   return (
-    <div className="mt-8 flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <RecordHistory data={data} athleteId={athleteId} />
       {removeError ? <p className="text-sm text-clay">{removeError}</p> : null}
       {compared > 0 ? (
@@ -511,7 +508,7 @@ function GroupView({
   });
 
   return (
-    <div className="mt-8 flex flex-col gap-4">
+    <div className="flex flex-col gap-4">
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
         {data.sessions.length > 0 ? (
           <FadingScroll count={data.sessions.length}>
@@ -736,7 +733,7 @@ function ProgressChart({
 
 function EmptyBoard() {
   return (
-    <div className="mt-10 rounded-3xl border border-dashed border-line bg-card px-6 py-16 text-center">
+    <div className="rounded-3xl border border-dashed border-line bg-card px-6 py-16 text-center">
       <h1 className="font-serif text-4xl tracking-tight">Jeszcze bez pomiarów</h1>
       <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-muted">
         Gdy administrator doda podopiecznych, ćwiczenia i pierwszy test, wyniki tej grupy pojawią się tutaj.

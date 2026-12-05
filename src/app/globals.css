@@ -101,7 +101,7 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.45;
+    opacity: 0.78;
   }
 }
 
@@ -114,7 +114,7 @@ body {
 }
 
 .timer-ring-pulse {
-  animation: timer-ring 1s ease-in-out infinite;
+  animation: timer-ring 1.6s ease-in-out infinite;
 }
 
 .timer-transport {
@@ -167,6 +167,28 @@ body {
     timer-pause-glow 1.8s ease-in-out 360ms infinite;
 }
 
+@keyframes timer-resume-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow:
+      0 12px 28px rgba(20, 53, 42, 0.18),
+      inset 0 1px 0 rgba(255, 253, 248, 0.55),
+      0 0 0 0 rgba(228, 201, 138, 0.45);
+  }
+  50% {
+    transform: scale(1.045);
+    box-shadow:
+      0 12px 28px rgba(20, 53, 42, 0.18),
+      inset 0 1px 0 rgba(255, 253, 248, 0.55),
+      0 0 0 16px rgba(228, 201, 138, 0);
+  }
+}
+
+.timer-resume-pulse {
+  animation: timer-resume-pulse 1.5s ease-in-out infinite;
+}
+
 @keyframes tab-fade {
   from {
     opacity: 0;
@@ -189,7 +211,8 @@ body {
   .timer-phase,
   .timer-ring-pulse,
   .timer-transport-mark,
-  .timer-pause-label {
+  .timer-pause-label,
+  .timer-resume-pulse {
     animation: none !important;
   }
 

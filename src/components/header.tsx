@@ -105,11 +105,12 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
           ) : session === "in" ? (
             <>
               <TabLink href="/admin" label="Panel" active={onPanel || onKonto} icon={<PanelIcon />} />
-              <TabLink href="/admin/trening" label="Trening" active={onTrainingPath} icon={<TrainingIcon />} />
+              <TabLink href="/admin/trening" label="Trening" active={onTraining} icon={<TrainingIcon />} />
               <TabLink href="/" label="Forma" active={onPublic} icon={<HomeIcon />} />
               <TabButton
                 label="Więcej"
-                active={moreOpen}
+                active={moreOpen || onLibrary || onExamples}
+                open={moreOpen}
                 icon={<MoreIcon />}
                 onClick={() => setMoreOpen(true)}
               />
@@ -127,27 +128,9 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
         <div className="flex flex-col gap-2">
           {session === "in" ? (
             <>
-              <Link
-                href="/admin/trening?widok=biblioteka"
-                onClick={closeMore}
-                className="flex h-12 items-center rounded-full bg-pine px-4 text-sm font-medium text-paper outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-              >
-                Biblioteka
-              </Link>
-              <Link
-                href="/admin/trening?widok=przyklady"
-                onClick={closeMore}
-                className="flex h-12 items-center rounded-full bg-pine px-4 text-sm font-medium text-paper outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-              >
-                Przykłady
-              </Link>
-              <Link
-                href="/admin?widok=konto"
-                onClick={closeMore}
-                className="flex h-12 items-center rounded-full border border-line bg-card px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-              >
-                Konto
-              </Link>
+              <MoreLink href="/admin/trening?widok=biblioteka" label="Biblioteka" active={onLibrary} onClick={closeMore} />
+              <MoreLink href="/admin/trening?widok=przyklady" label="Przykłady" active={onExamples} onClick={closeMore} />
+              <MoreLink href="/admin?widok=konto" label="Konto" active={onKonto} onClick={closeMore} />
             </>
           ) : null}
           {onChangeGroup ? (
@@ -262,7 +245,7 @@ function TabLink({
       className={tabClass(active)}
     >
       <span className={tabIconClass(active)}>{icon}</span>
-      <span>{label}</span>
+      <span className="w-full truncate text-center">{label}</span>
     </Link>
   );
 }
@@ -270,19 +253,47 @@ function TabLink({
 function TabButton({
   label,
   active,
+  open = false,
   icon,
   onClick,
 }: {
   label: string;
   active: boolean;
+  open?: boolean;
   icon: ReactNode;
   onClick: () => void;
 }) {
   return (
-    <button type="button" aria-expanded={active} className={tabClass(active)} onClick={onClick}>
+    <button type="button" aria-expanded={open} className={tabClass(active)} onClick={onClick}>
       <span className={tabIconClass(active)}>{icon}</span>
-      <span>{label}</span>
+      <span className="w-full truncate text-center">{label}</span>
     </button>
+  );
+}
+
+function MoreLink({
+  href,
+  label,
+  active,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      onClick={onClick}
+      className={cn(
+        "flex h-12 items-center rounded-full px-4 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+        active ? "bg-pine text-paper" : "border border-line bg-card text-ink hover:bg-gold-soft",
+      )}
+    >
+      {label}
+    </Link>
   );
 }
 

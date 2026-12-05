@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requireAdmin } from "./lib/guard";
@@ -115,13 +116,45 @@ export const setPassword = mutation({
   },
 });
 
+const sessionResult = v.object({
+  token: v.string(),
+  groupName: v.string(),
+  expiresAt: v.number(),
+});
+
+async function startSession(ctx: MutationCtx, groupId: Id<"groups">, groupName: string) {
+  const token = randomToken();
+  const expiresAt = Date.now() + SESSION_MS;
+  await ctx.db.insert("groupSessions", {
+    groupId,
+    tokenHash: await sha256(token),
+    expiresAt,
+  });
+  return { token, groupName, expiresAt };
+}
+
+export const open = mutation({
+  args: { name: v.string() },
+  returns: sessionResult,
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const name = requiredText(args.name, 1, 40, "Grupa");
+    const known = await knownGroupNames(ctx);
+    if (!known.includes(name)) {
+      throw new ConvexError("Nie ma takiej grupy.");
+    }
+    const existing = await ctx.db
+      .query("groups")
+      .withIndex("by_name", (q) => q.eq("name", name))
+      .unique();
+    const groupId = existing ? existing._id : await ctx.db.insert("groups", { name, passwordHash: "" });
+    return await startSession(ctx, groupId, name);
+  },
+});
+
 export const unlock = mutation({
   args: { name: v.string(), password: v.string() },
-  returns: v.object({
-    token: v.string(),
-    groupName: v.string(),
-    expiresAt: v.number(),
-  }),
+  returns: sessionResult,
   handler: async (ctx, args) => {
     const name = requiredText(args.name, 1, 40, "Grupa");
     const group = await ctx.db
@@ -135,13 +168,6 @@ export const unlock = mutation({
     if (!matches) {
       throw new ConvexError("Nieprawidłowe hasło.");
     }
-    const token = randomToken();
-    const expiresAt = Date.now() + SESSION_MS;
-    await ctx.db.insert("groupSessions", {
-      groupId: group._id,
-      tokenHash: await sha256(token),
-      expiresAt,
-    });
-    return { token, groupName: group.name, expiresAt };
+    return await startSession(ctx, group._id, group.name);
   },
 });

@@ -58,6 +58,12 @@ async function photosFor(ctx: QueryCtx, groupId: Id<"groups">) {
   return photos;
 }
 
+function byNewest(rows: ImageRow[]) {
+  return [...rows].sort(
+    (left, right) => (right.takenAt ?? right._creationTime) - (left.takenAt ?? left._creationTime),
+  );
+}
+
 export const latest = query({
   args: { token: v.string() },
   returns: v.union(
@@ -71,11 +77,16 @@ export const latest = query({
   handler: async (ctx, args) => {
     const group = await groupFromToken(ctx, args.token);
     if (group === null) return { ok: false as const };
-    const photos = await photosFor(ctx, group._id);
+    const ranked = byNewest(await rowsFor(ctx, group._id));
+    const photos = [];
+    for (const row of ranked.slice(0, 3)) {
+      const url = await ctx.storage.getUrl(row.imageId);
+      if (url !== null) photos.push({ id: row._id, url, takenAt: row.takenAt ?? row._creationTime });
+    }
     return {
       ok: true as const,
-      photos: photos.slice(0, 3),
-      hasMore: photos.length > 3,
+      photos,
+      hasMore: ranked.length > 3,
     };
   },
 });

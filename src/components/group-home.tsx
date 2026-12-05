@@ -18,17 +18,34 @@ export function GroupHome() {
 
 function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
   const groups = useQuery(api.groups.listPublic);
+  const viewer = useQuery(api.currentUser.viewer);
   const unlock = useMutation(api.groups.unlock);
+  const openGroup = useMutation(api.groups.open);
   const [selected, setSelected] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const admin = viewer != null;
   const chosen = groups?.find((group) => group.name === selected) ?? null;
+
+  async function enter(name: string) {
+    setPending(true);
+    setSelected(name);
+    setError(null);
+    try {
+      const result = await openGroup({ name });
+      onUnlock(result.token);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!chosen) return;
+    if (!chosen || admin) return;
     setPending(true);
     setError(null);
     try {
@@ -57,7 +74,9 @@ function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
               Wybierz grupę
             </h1>
             <p className="mt-5 max-w-md text-base leading-7 text-muted">
-              Statystyki otwierają się po haśle grupy. Widać wtedy tylko osoby z tej grupy.
+              {admin
+                ? "Wybierz grupę, żeby otworzyć jej statystyki."
+                : "Statystyki otwierają się po haśle grupy. Widać wtedy tylko osoby z tej grupy."}
             </p>
 
             <div className="mt-14">
@@ -74,12 +93,18 @@ function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
                       key={group.name}
                       name={group.name}
                       hasPassword={group.hasPassword}
-                      open={selected === group.name}
+                      direct={admin}
+                      open={!admin && selected === group.name}
                       enterDelay={replacing && selected === group.name ? 130 : 16}
                       password={password}
                       error={selected === group.name ? error : null}
                       pending={pending && selected === group.name}
                       onSelect={() => {
+                        if (viewer === undefined) return;
+                        if (admin) {
+                          void enter(group.name);
+                          return;
+                        }
                         setReplacing(selected !== null && selected !== group.name);
                         setSelected(selected === group.name ? null : group.name);
                         setPassword("");
@@ -102,6 +127,7 @@ function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
 function GroupCard({
   name,
   hasPassword,
+  direct,
   open,
   enterDelay,
   password,
@@ -113,6 +139,7 @@ function GroupCard({
 }: {
   name: string;
   hasPassword: boolean;
+  direct: boolean;
   open: boolean;
   enterDelay: number;
   password: string;
@@ -150,11 +177,18 @@ function GroupCard({
     >
       <button
         type="button"
-        aria-expanded={open}
+        aria-expanded={direct ? undefined : open}
+        aria-busy={direct && pending}
         onClick={onSelect}
         className="w-full rounded-3xl px-5 py-6 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold"
       >
         <span className="block font-serif text-3xl tracking-tight">{name}</span>
+        {direct && pending ? <span className="mt-2 block text-sm font-sans text-muted">Otwieranie…</span> : null}
+        {direct && error ? (
+          <span role="alert" className="mt-2 block text-sm font-sans text-clay">
+            {error}
+          </span>
+        ) : null}
       </button>
       <div className="group-panel" data-open={shown ? "true" : "false"} inert={shown ? undefined : true}>
         <div className="min-h-0 overflow-hidden">

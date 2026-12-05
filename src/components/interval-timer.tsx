@@ -47,7 +47,7 @@ const formatChoices = [
 
 type Status = "setup" | "running" | "paused" | "done";
 type Cue = "prepare" | "work" | "rest" | "tick" | "done";
-type ToneName = "setup" | "prepare" | "work" | "rest" | "done";
+type ToneName = "setup" | "prepare" | "work" | "rest" | "done" | "paused";
 
 const tones: Record<ToneName, { background: string; color: string; ring: string; muted: string }> = {
   setup: { background: "#14352a", color: "#fffdf8", ring: "#e4c98a", muted: "rgba(255,253,248,0.72)" },
@@ -55,6 +55,7 @@ const tones: Record<ToneName, { background: string; color: string; ring: string;
   work: { background: "#1e4d3a", color: "#fffdf8", ring: "#e4c98a", muted: "rgba(255,253,248,0.78)" },
   rest: { background: "#b8432f", color: "#fffdf8", ring: "#f8ebe6", muted: "rgba(255,253,248,0.8)" },
   done: { background: "#f3efe6", color: "#1c1915", ring: "#1e4d3a", muted: "#645f56" },
+  paused: { background: "#243044", color: "#fffdf8", ring: "#e4c98a", muted: "rgba(255,253,248,0.72)" },
 };
 
 type Run = {
@@ -259,8 +260,11 @@ function TimerScreen({
   const phase = status === "done" ? undefined : program?.phases[view.phaseIndex];
   const remaining = phase && !phase.open ? Math.max(0, phase.durationMs - elapsed) : 0;
   const urgent = status === "running" && !!phase && !phase.open && remaining > 0 && remaining <= 3000;
-  const toneName: ToneName = status === "setup" ? "setup" : status === "done" ? "done" : (phase?.kind ?? "work");
+  const ending = phase && !phase.open && remaining > 0 && remaining <= 3000 ? 1 - remaining / 3000 : 0;
+  const toneName: ToneName =
+    status === "setup" ? "setup" : status === "done" ? "done" : status === "paused" ? "paused" : (phase?.kind ?? "work");
   const tone = tones[toneName];
+  const ringColor = mixColor(tone.ring, "#ff6a45", smoothStep(ending));
   const caption = phase ? roundCaption(activeFormat) : "";
   const spoken = status === "done" ? "Koniec" : phase?.label ? phase.label : phase ? phaseWord(activeFormat, phase.kind) : "";
   const customSteps = mode === "custom" ? toPlan(plan) : null;
@@ -590,8 +594,8 @@ function TimerScreen({
             />
           )
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="flex flex-1 flex-col items-center justify-center py-4">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <div className="flex shrink-0 flex-col items-center pt-3">
               <p key={spoken} className="timer-phase text-sm font-semibold uppercase tracking-[0.22em]">
                 {spoken}
               </p>
@@ -609,36 +613,36 @@ function TimerScreen({
                 <button
                   type="button"
                   onClick={skip}
-                  className="mt-5 h-11 rounded-full border border-current/40 px-6 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                  className="mt-3 h-11 rounded-full border border-current/40 px-6 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
                 >
                   Dalej
                 </button>
               ) : null}
-              <div className="relative mt-3 grid place-items-center">
+            </div>
+            <div className="grid min-h-0 w-full flex-1 place-items-center py-2 [container-type:size]">
+              <div className="relative aspect-square w-[min(100cqw,100cqh,25rem)] [container-type:size]">
                 <Ring
                   progress={
-                    phase && !phase.open && phase.durationMs > 0
-                      ? phase.countUp
-                        ? Math.min(1, elapsed / phase.durationMs)
-                        : 1 - remaining / phase.durationMs
-                      : 0
+                    status === "done" ? 1 : phase && !phase.open && phase.durationMs > 0 ? 1 - remaining / phase.durationMs : 0
                   }
                   open={!!phase?.open}
                   urgent={urgent}
-                  color={tone.ring}
+                  color={ringColor}
                 />
                 <div className="absolute inset-0 grid place-items-center">
                   <p
                     key={popKey}
                     aria-hidden
                     className={cn("font-semibold tabular-nums leading-none tracking-tight", urgent && "timer-pop")}
-                    style={{ fontSize: clock.tenths ? "clamp(4rem, 17vw, 7rem)" : "clamp(4.75rem, 19vw, 8rem)" }}
+                    style={{ fontSize: clock.tenths ? "clamp(2.4rem, 21cqw, 7rem)" : "clamp(2.75rem, 24cqw, 8rem)" }}
                   >
                     {clock.text}
                     {clock.tenths ? <span className="ml-1 text-[0.42em] opacity-80">.{clock.tenths}</span> : null}
                   </p>
                 </div>
               </div>
+            </div>
+            <div className="flex w-full shrink-0 flex-col items-center">
               {mode === "custom" && phase && phase.totalRounds > 1 ? (
                 <p className="mt-3 text-sm font-semibold uppercase tracking-[0.16em]" style={{ color: tone.muted }}>
                   Runda {phase.round} / {phase.totalRounds}
@@ -1089,22 +1093,24 @@ function StepButton({
 
 function Ring({ progress, open, urgent, color }: { progress: number; open: boolean; urgent: boolean; color: string }) {
   const radius = 46;
+  const weight = 5.5;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference * clamp(progress, 0, 1);
+  const shown = Math.min(1, Math.max(0, progress));
+  const offset = circumference * (1 - shown);
   return (
-    <div className="relative h-[min(80vw,25rem)] w-[min(80vw,25rem)]">
-      <svg viewBox="0 0 120 120" className="h-full w-full">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="currentColor" strokeWidth="6" className="opacity-20" />
-        {open ? null : (
+    <div className="relative h-full w-full">
+      <svg viewBox="0 0 120 120" className="h-full w-full" aria-hidden>
+        <circle cx="60" cy="60" r={radius} fill="none" stroke="currentColor" strokeWidth={weight} className="opacity-[0.16]" />
+        {open || shown <= 0 ? null : (
           <circle
             cx="60"
             cy="60"
             r={radius}
             fill="none"
             stroke={color}
-            strokeWidth="6"
+            strokeWidth={weight}
             strokeLinecap="round"
-            strokeDasharray={circumference}
+            strokeDasharray={`${circumference} ${circumference}`}
             strokeDashoffset={offset}
             transform="rotate(-90 60 60)"
             className={cn(urgent && "timer-ring-pulse")}
@@ -1112,16 +1118,16 @@ function Ring({ progress, open, urgent, color }: { progress: number; open: boole
         )}
       </svg>
       {open ? (
-        <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full motion-safe:animate-spin" style={{ animationDuration: "2.8s" }}>
+        <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full motion-safe:animate-spin" style={{ animationDuration: "3.6s" }}>
           <circle
             cx="60"
             cy="60"
             r={radius}
             fill="none"
             stroke={color}
-            strokeWidth="6"
+            strokeWidth={weight}
             strokeLinecap="round"
-            strokeDasharray={`${circumference * 0.22} ${circumference}`}
+            strokeDasharray={`${circumference * 0.16} ${circumference}`}
           />
         </svg>
       ) : null}
@@ -1179,7 +1185,10 @@ function TransportButton({ paused, onClick }: { paused: boolean; onClick: () => 
       type="button"
       onClick={onClick}
       aria-pressed={paused}
-      className="timer-transport relative grid h-36 w-36 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current active:scale-[0.97]"
+      className={cn(
+        "timer-transport relative grid h-36 w-36 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current active:scale-[0.97]",
+        paused && "timer-resume-pulse",
+      )}
       style={
         paused
           ? { background: "#e4c98a", color: "#14352a", boxShadow: "0 12px 28px rgba(20, 53, 42, 0.18), inset 0 1px 0 rgba(255, 253, 248, 0.55)" }
@@ -1287,6 +1296,24 @@ function exerciseCountLabel(count: number) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function smoothStep(value: number) {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
+}
+
+function mixColor(from: string, to: string, amount: number) {
+  const blend = Math.min(1, Math.max(0, amount));
+  const start = hexRgb(from);
+  const end = hexRgb(to);
+  const channel = (index: number) => Math.round(start[index] + (end[index] - start[index]) * blend);
+  return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
+}
+
+function hexRgb(hex: string): [number, number, number] {
+  const value = hex.replace("#", "");
+  return [parseInt(value.slice(0, 2), 16), parseInt(value.slice(2, 4), 16), parseInt(value.slice(4, 6), 16)];
 }
 
 function readSound() {

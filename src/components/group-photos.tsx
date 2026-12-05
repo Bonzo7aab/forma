@@ -24,16 +24,17 @@ export function GroupPhotoStrip({
   const latest = useQuery(api.images.latest, { token });
   const viewer = useQuery(api.currentUser.viewer);
   const [open, setOpen] = useState<string | null>(null);
-  if (latest === undefined) return <Loader compact label="Ładowanie zdjęć" className="mt-5" />;
+  if (latest === undefined) return <Loader compact label="Ładowanie zdjęć" className="mb-8" />;
   if (!latest.ok) return null;
-  if (latest.photos.length === 0 && !viewer) return null;
-  const opened = latest.photos.find((photo) => photo.url === open) ?? null;
+  const photos = latest.photos.slice(0, 3);
+  if (photos.length === 0 && !viewer) return null;
+  const opened = photos.find((photo) => photo.url === open) ?? null;
 
   return (
-    <div className="mt-5">
+    <div className="mb-8">
       <div className="flex flex-wrap items-start gap-3">
         {viewer ? <AddPhoto groupName={groupName} compact /> : null}
-        {latest.photos.map((photo) => (
+        {photos.map((photo) => (
           <PhotoTile key={photo.id} photo={photo} onOpen={setOpen} compact removable={Boolean(viewer)} />
         ))}
       </div>
@@ -93,12 +94,12 @@ export function GroupPhotoGallery({ token, groupName }: { token: string; groupNa
   }
 
   return (
-    <div className="mt-8">
+    <div>
       {viewer ? <StorageMeter /> : null}
       {photos.length === 0 && !viewer ? (
         <p className="text-sm text-muted">Brak zdjęć tej grupy.</p>
       ) : (
-        <div className="mt-4 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
+        <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-6">
           {viewer ? <AddPhoto groupName={groupName} tile /> : null}
           {photos.map((photo, index) => (
             <PhotoTile
@@ -289,42 +290,64 @@ function AddPhoto({ groupName, compact = false, tile = false }: { groupName: str
   const add = useMutation(api.images.add);
   const input = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
 
-  async function onFile(file: File | undefined) {
-    if (!file) return;
+  async function uploadOne(file: File) {
+    const takenAt = await photoTakenAt(file);
+    const blob = await prepareGroupPhoto(file);
+    const uploadUrl = await generateUploadUrl();
+    const response = await fetch(uploadUrl, {
+      method: "POST",
+      headers: { "Content-Type": "image/jpeg" },
+      body: blob,
+    });
+    if (!response.ok) throw new Error("Nie udało się wysłać zdjęcia.");
+    const body = (await response.json()) as { storageId: Id<"_storage"> };
+    await add({ name: groupName, imageId: body.storageId, takenAt });
+  }
+
+  async function onFiles(list: FileList | null) {
+    const files = list ? [...list] : [];
+    if (files.length === 0) return;
+    if (files.length > 30) {
+      setError("Można dodać najwyżej 30 zdjęć naraz.");
+      if (input.current) input.current.value = "";
+      return;
+    }
     setPending(true);
     setError(null);
-    try {
-      const takenAt = await photoTakenAt(file);
-      const blob = await prepareGroupPhoto(file);
-      const uploadUrl = await generateUploadUrl();
-      const response = await fetch(uploadUrl, {
-        method: "POST",
-        headers: { "Content-Type": "image/jpeg" },
-        body: blob,
-      });
-      if (!response.ok) throw new Error("Nie udało się wysłać zdjęcia.");
-      const body = (await response.json()) as { storageId: Id<"_storage"> };
-      await add({ name: groupName, imageId: body.storageId, takenAt });
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setPending(false);
-      if (input.current) input.current.value = "";
+    setProgress({ done: 0, total: files.length });
+    let failed = 0;
+    let message = "";
+    for (let index = files.length - 1; index >= 0; index -= 1) {
+      try {
+        await uploadOne(files[index]);
+      } catch (cause) {
+        failed += 1;
+        message = errorText(cause);
+      }
+      setProgress({ done: files.length - index, total: files.length });
     }
+    if (failed > 0) {
+      setError(failed === files.length ? message : `Nie udało się dodać ${failed} z ${files.length}. ${message}`);
+    }
+    setPending(false);
+    if (input.current) input.current.value = "";
   }
 
   const square = compact || tile;
+  const label = pending ? (progress.total > 1 ? `${progress.done}/${progress.total}` : "Wysyłanie…") : tile ? "Dodaj zdjęcia" : "Dodaj";
   return (
     <div className={compact ? "w-[6.5rem]" : undefined}>
       <input
         ref={input}
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        multiple
         className="sr-only"
-        aria-label="Wybierz zdjęcie"
-        onChange={(event) => void onFile(event.target.files?.[0])}
+        aria-label="Wybierz zdjęcia"
+        onChange={(event) => void onFiles(event.target.files)}
       />
       <button
         type="button"
@@ -335,7 +358,7 @@ function AddPhoto({ groupName, compact = false, tile = false }: { groupName: str
           square ? "aspect-square w-full px-2 text-center text-xs leading-4" : "h-10 px-4 text-sm",
         )}
       >
-        {pending ? "Wysyłanie…" : tile ? "Dodaj zdjęcie" : "Dodaj"}
+        {label}
       </button>
       {tile ? <div className="mt-1.5 h-4" aria-hidden /> : null}
       {error ? <p className={cn("text-clay", square ? "mt-1 text-[11px] leading-4" : "text-sm")}>{error}</p> : null}
@@ -375,27 +398,93 @@ function RemovePhoto({ photoId }: { photoId: Id<"groupImages"> }) {
 }
 
 function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
   }, [onClose]);
 
+  async function download() {
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      await savePhoto(photo);
+    } catch (cause) {
+      setDownloadError(errorText(cause));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4" onClick={onClose} role="presentation">
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute top-4 right-4 rounded-full bg-paper px-4 py-2 text-sm font-medium text-ink outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+    <div
+      className="fixed inset-0 z-[80] flex flex-col bg-ink/80"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Zdjęcie z ${formatDate(photo.takenAt)}`}
+    >
+      <div
+        className="flex shrink-0 items-center justify-end gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3"
+        onClick={(event) => event.stopPropagation()}
       >
-        Zamknij
-      </button>
-      <figure className="flex max-h-full max-w-full flex-col items-center gap-3" onClick={(event) => event.stopPropagation()}>
-        <img src={photo.url} alt="" className="max-h-[80vh] max-w-full rounded-2xl object-contain" />
+        <button
+          type="button"
+          onClick={() => void download()}
+          disabled={downloading}
+          className="h-11 rounded-full bg-paper px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:opacity-60"
+        >
+          {downloading ? "Pobieranie…" : "Pobierz"}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="h-11 rounded-full bg-paper px-4 text-sm font-medium text-ink outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
+        >
+          Zamknij
+        </button>
+      </div>
+      {downloadError ? (
+        <p className="px-4 pb-2 text-right text-sm text-gold-soft" role="alert" onClick={(event) => event.stopPropagation()}>
+          {downloadError}
+        </p>
+      ) : null}
+      <figure className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={(event) => event.stopPropagation()}>
+        <img src={photo.url} alt="" className="max-h-full max-w-full rounded-2xl object-contain" />
         <figcaption className="text-sm text-paper">{formatDate(photo.takenAt)}</figcaption>
       </figure>
     </div>
   );
+}
+
+async function savePhoto(photo: Photo) {
+  const response = await fetch(photo.url);
+  if (!response.ok) throw new Error("Nie udało się pobrać zdjęcia.");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = photoFileName(photo.takenAt);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function photoFileName(takenAt: number) {
+  if (!Number.isFinite(takenAt)) return "zdjecie.jpg";
+  const date = new Date(takenAt);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `zdjecie-${date.getUTCFullYear()}-${month}-${day}.jpg`;
 }
