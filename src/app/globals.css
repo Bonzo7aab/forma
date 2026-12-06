@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --paper: #f3efe6;
   --ink: #1c1915;
@@ -8,12 +10,37 @@
   --card: #fffdf8;
   --pine: #1e4d3a;
   --pine-deep: #14352a;
+  --pine-text: #1e4d3a;
+  --foam: #fffdf8;
+  --scrim: #1c1915;
   --moss: #e7f3ec;
   --clay: #b8432f;
   --clay-soft: #f8ebe6;
   --gold: #8d6b2f;
   --gold-bright: #e4c98a;
   --gold-soft: #f4ead6;
+  --glow: #efe4cc;
+  --selection: #d7ebdf;
+  color-scheme: light;
+}
+
+.dark {
+  --paper: #141210;
+  --ink: #f3efe6;
+  --muted: #b3a898;
+  --line: #3a5648;
+  --card: #1c1916;
+  --pine: #2a6a4e;
+  --pine-deep: #1a4332;
+  --pine-text: #9ed4b8;
+  --moss: #1a2e26;
+  --clay: #e08a78;
+  --clay-soft: #3a2420;
+  --gold: #e4c98a;
+  --gold-soft: #2c261c;
+  --glow: #2a2418;
+  --selection: #234237;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -24,6 +51,9 @@
   --color-card: var(--card);
   --color-pine: var(--pine);
   --color-pine-deep: var(--pine-deep);
+  --color-pine-text: var(--pine-text);
+  --color-foam: var(--foam);
+  --color-scrim: var(--scrim);
   --color-moss: var(--moss);
   --color-clay: var(--clay);
   --color-clay-soft: var(--clay-soft);
@@ -36,14 +66,14 @@
 
 body {
   background:
-    radial-gradient(900px 420px at 100% -10%, #efe4cc 0%, transparent 50%),
+    radial-gradient(900px 420px at 100% -10%, var(--glow) 0%, transparent 50%),
     var(--paper);
   color: var(--ink);
   font-family: var(--font-nunito), sans-serif;
 }
 
 ::selection {
-  background: #d7ebdf;
+  background: var(--selection);
 }
 
 .group-panel {
@@ -232,6 +262,26 @@ body {
 }
 
 @media print {
+  :root,
+  .dark {
+    color-scheme: light;
+    --paper: #f3efe6;
+    --ink: #1c1915;
+    --muted: #645f56;
+    --line: #e4dccf;
+    --card: #fffdf8;
+    --pine: #1e4d3a;
+    --pine-deep: #14352a;
+    --pine-text: #1e4d3a;
+    --moss: #e7f3ec;
+    --clay: #b8432f;
+    --clay-soft: #f8ebe6;
+    --gold: #8d6b2f;
+    --gold-soft: #f4ead6;
+    --glow: #efe4cc;
+    --selection: #d7ebdf;
+  }
+
   .no-print {
     display: none !important;
   }

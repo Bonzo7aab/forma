@@ -18,6 +18,12 @@ export function siteOrigin() {
   return PRODUCTION_ORIGIN;
 }
 
+export function publicOrigin() {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
+  if (configured && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configured)) return configured;
+  return PRODUCTION_ORIGIN;
+}
+
 export function pageMetadata(path: `/${string}` | "/", title?: string): Metadata {
   return {
     ...(title ? { title } : {}),

@@ -122,7 +122,7 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
                   onClick={() => selectMode(value)}
                   className={cn(
                     "h-9 rounded-full px-4 text-sm transition-colors duration-200 motion-reduce:transition-none",
-                    mode === value ? "bg-pine text-paper" : "text-muted",
+                    mode === value ? "bg-pine text-foam" : "text-muted",
                   )}
                 >
                   {label}
@@ -225,7 +225,7 @@ function AthleteFinder({
               className={cn(
                 "shrink-0 rounded-full border py-2 pr-2.5 pl-3 text-left transition-colors",
                 stacked && "lg:w-full lg:rounded-2xl lg:px-3 lg:py-3",
-                active ? "border-pine bg-pine text-paper" : "border-line bg-card hover:border-pine/40",
+                active ? "border-pine bg-pine text-foam" : "border-line bg-card hover:border-pine/40",
               )}
             >
               <span className="flex items-center justify-between gap-2">
@@ -234,7 +234,7 @@ function AthleteFinder({
                 </span>
                 <TrendMark tone={trend} inverted={active} />
               </span>
-              <span className={cn("mt-1 hidden text-xs", stacked && "lg:block", active ? "text-paper/70" : "text-muted")}>
+              <span className={cn("mt-1 hidden text-xs", stacked && "lg:block", active ? "text-foam/70" : "text-muted")}>
                 {athlete.group || "Bez grupy"}
               </span>
             </button>
@@ -277,7 +277,7 @@ function AddPerson({ group }: { group: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-pine/40 bg-card text-sm font-medium text-pine hover:border-pine"
+        className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-pine/40 bg-card text-sm font-medium text-pine-text hover:border-pine"
       >
         Dodaj osobę
       </button>
@@ -382,8 +382,8 @@ function PersonView({
                 "flex w-[8.75rem] shrink-0 snap-start flex-col rounded-xl border px-2.5 py-2 text-left outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto",
                 empty
                   ? active
-                    ? "border-pine/50 bg-[#e4dfd4] text-muted"
-                    : "border-[#ddd6c8] bg-[#e8e3d8] text-muted hover:border-[#d0c8b8]"
+                    ? "border-pine/50 bg-line text-muted"
+                    : "border-line bg-line/80 text-muted hover:border-muted/45"
                   : active
                     ? "border-pine bg-moss"
                     : "border-line bg-card hover:border-pine/35",
@@ -401,7 +401,7 @@ function PersonView({
               <span
                 className={cn(
                   "mt-1 truncate text-[11px] leading-4",
-                  !empty && tone === "up" && "font-medium text-pine",
+                  !empty && tone === "up" && "font-medium text-pine-text",
                   !empty && tone === "down" && "font-medium text-clay",
                   (empty || tone === "flat") && "text-muted/80",
                 )}
@@ -548,10 +548,10 @@ function GroupView({
       {session?.note ? <p className="text-sm text-muted">{session.note}</p> : null}
       <div className="min-w-0">
         <h2 className="mb-3 font-serif text-2xl tracking-tight sm:sr-only">Wszyscy razem</h2>
-        <div className="overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card print:block">
+        <div className="overflow-x-auto overscroll-x-contain rounded-3xl border-2 border-line bg-card print:block">
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
-            <tr className="border-b border-line text-left text-xs uppercase tracking-[0.14em] text-muted">
+            <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
               <th className="sticky left-0 bg-card px-4 py-3 font-medium">Osoba</th>
               {data.exercises.map((item) => (
                 <th key={item.id} className="px-4 py-3 font-medium">
@@ -563,7 +563,7 @@ function GroupView({
           </thead>
           <tbody>
             {rows.map((athlete) => (
-              <tr key={athlete.id} className="border-b border-line/70 last:border-0">
+              <tr key={athlete.id} className="border-b border-line/35 last:border-0">
                 <th className="sticky left-0 bg-card px-4 py-3 text-left">
                   <button type="button" onClick={() => onOpenAthlete(athlete.id)} className="text-left">
                     <span className="block font-medium">{athlete.name}</span>
@@ -601,11 +601,11 @@ function PersonTable({
 }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   return (
-    <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-3xl border border-line bg-card">
+    <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-3xl border-2 border-line bg-card">
       <table className="w-full min-w-[640px] border-collapse text-sm">
         <caption className="sr-only">Wyniki wszystkich testów</caption>
         <thead>
-          <tr className="border-b border-line text-left text-xs uppercase tracking-[0.14em] text-muted">
+          <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
             <th className="sticky left-0 bg-card px-4 py-3 font-medium">Ćwiczenie</th>
             {sessions.map((session) => (
               <th key={session.id} className="px-4 py-3 font-medium">
@@ -632,7 +632,7 @@ function PersonTable({
         </thead>
         <tbody>
           {data.exercises.map((item) => (
-            <tr key={item.id} className="border-b border-line/70 last:border-0">
+            <tr key={item.id} className="border-b border-line/35 last:border-0">
               <th className="sticky left-0 bg-card px-4 py-3 text-left font-medium">{item.name}</th>
               {sessions.map((session, index) => {
                 const value = lookup(data, athleteId, item.id, session.id);
@@ -643,7 +643,7 @@ function PersonTable({
                   <td key={session.id} className="px-4 py-3 tabular-nums">
                     {value === null ? <span className="text-muted">—</span> : formatValue(value, item.unit)}
                     {value !== null && previous !== null ? (
-                      <span className={cn("mt-1 block text-xs", tone === "up" && "text-pine", tone === "down" && "text-clay", tone === "flat" && "text-muted")}>
+                      <span className={cn("mt-1 block text-xs", tone === "up" && "text-pine-text", tone === "down" && "text-clay", tone === "flat" && "text-muted")}>
                         {formatDelta(value, previous, item.unit)}
                       </span>
                     ) : null}
@@ -686,17 +686,17 @@ function ProgressChart({
     <div className="mt-4 h-56 sm:h-72">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 12, right: 28, left: 0, bottom: 4 }}>
-          <CartesianGrid stroke="#e4dccf" vertical={false} />
+          <CartesianGrid stroke="var(--line)" vertical={false} />
           <XAxis
             dataKey="tick"
-            tick={{ fill: "#645f56", fontSize: 11 }}
+            tick={{ fill: "var(--muted)", fontSize: 11 }}
             interval={0}
             axisLine={false}
             tickLine={false}
           />
           <YAxis
             domain={[low - pad, high + pad]}
-            tick={{ fill: "#645f56", fontSize: 12 }}
+            tick={{ fill: "var(--muted)", fontSize: 12 }}
             axisLine={false}
             tickLine={false}
             width={42}
@@ -719,10 +719,10 @@ function ProgressChart({
           <Line
             type="monotone"
             dataKey="value"
-            stroke="#1e4d3a"
+            stroke="var(--pine)"
             strokeWidth={2.5}
             connectNulls={false}
-            dot={{ r: 4, stroke: "#1e4d3a", strokeWidth: 2, fill: "#fffdf8" }}
+            dot={{ r: 4, stroke: "var(--pine)", strokeWidth: 2, fill: "var(--card)" }}
             activeDot={{ r: 6 }}
           />
         </LineChart>
@@ -756,7 +756,7 @@ function BoardSkeleton() {
 function TrendMark({ tone, inverted }: { tone: "up" | "down" | "flat"; inverted: boolean }) {
   const symbol = tone === "up" ? "↑" : tone === "down" ? "↓" : "·";
   return (
-    <span className={cn("text-sm", !inverted && tone === "up" && "text-pine", !inverted && tone === "down" && "text-clay", inverted && "text-paper")}>
+    <span className={cn("text-sm", !inverted && tone === "up" && "text-pine-text", !inverted && tone === "down" && "text-clay", inverted && "text-foam")}>
       {symbol}
     </span>
   );
@@ -825,7 +825,7 @@ function QuarterList({
   sessions: TimelineSession[];
 }) {
   return (
-    <ul className="mt-2 divide-y divide-line border-t border-line sm:hidden print:hidden">
+    <ul className="mt-2 divide-y divide-line/35 border-t border-line/45 sm:hidden print:hidden">
       {sessions.map((session, index) => {
         const value = lookup(data, athleteId, exercise.id, session.id);
         const previousSession = sessions[index - 1];
@@ -842,7 +842,7 @@ function QuarterList({
                 {value === null ? <span className="font-sans text-base font-normal text-muted">—</span> : formatValue(value, exercise.unit)}
               </span>
               {value !== null && previous !== null ? (
-                <span className={cn("mt-0.5 block text-xs font-normal", tone === "up" && "text-pine", tone === "down" && "text-clay", tone === "flat" && "text-muted")}>
+                <span className={cn("mt-0.5 block text-xs font-normal", tone === "up" && "text-pine-text", tone === "down" && "text-clay", tone === "flat" && "text-muted")}>
                   {formatDelta(value, previous, exercise.unit)} {exercise.unit}
                 </span>
               ) : null}
@@ -937,7 +937,7 @@ function RecordHistory({ data, athleteId }: { data: GroupBoard; athleteId: strin
           setOpen(true);
           fillDate(todayInput());
         }}
-        className="no-print flex h-10 items-center self-start rounded-full border border-dashed border-pine/40 bg-card px-4 text-sm font-medium text-pine hover:border-pine"
+        className="no-print flex h-10 items-center self-start rounded-full border border-dashed border-pine/40 bg-card px-4 text-sm font-medium text-pine-text hover:border-pine"
       >
         Dodaj pomiar
       </button>

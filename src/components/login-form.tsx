@@ -7,6 +7,7 @@ import { useSignInWithUsernamePassword, useSignUpWithUsernamePassword } from "@c
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { TimerNavButton } from "@/components/timer-nav";
 import { Button, Field, Loader, TextField } from "@/components/ui";
 
@@ -37,21 +38,22 @@ export function LoginForm() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="flex flex-col justify-between bg-pine px-6 py-8 text-paper sm:px-10 lg:px-14 lg:py-12">
+      <section className="flex flex-col justify-between bg-pine px-6 py-8 text-foam sm:px-10 lg:px-14 lg:py-12">
         <Logo tone="paper" />
         <div className="max-w-xl py-12">
-          <p className="text-xs uppercase tracking-[0.22em] text-paper/60">Testy sprawności</p>
+          <p className="text-xs uppercase tracking-[0.22em] text-foam/60">Testy sprawności</p>
           <h1 className="mt-4 font-serif text-4xl leading-[1.05] tracking-tight sm:text-6xl">
             Każdy test na osi czasu. Wyraźny obraz rozwoju.
           </h1>
-          <p className="mt-6 max-w-md text-base leading-7 text-paper/75">
+          <p className="mt-6 max-w-md text-base leading-7 text-foam/75">
             Goście oglądają wyniki. Zapisywać pomiary, osoby i ćwiczenia może tylko administrator.
           </p>
         </div>
-        <p className="text-sm text-paper/60">5 ćwiczeń · kolejne testy · jedna oś czasu</p>
+        <p className="text-sm text-foam/60">5 ćwiczeń · kolejne testy · jedna oś czasu</p>
       </section>
       <section className="relative flex items-center bg-paper px-6 py-12">
-        <div className="absolute right-6 top-6 sm:right-10">
+        <div className="absolute right-6 top-6 flex items-center gap-2 sm:right-10">
+          <ThemeToggle />
           <TimerNavButton />
         </div>
         <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-sm flex-col gap-5">

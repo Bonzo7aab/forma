@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-pine text-paper hover:bg-pine-deep",
+  primary: "bg-pine text-foam hover:bg-pine-deep",
   secondary: "border border-line bg-card text-ink hover:bg-gold-soft",
   ghost: "text-muted hover:bg-card hover:text-ink",
   danger: "text-clay hover:bg-clay-soft",
@@ -158,7 +158,7 @@ export function Drawer({
 
   return (
     <div className="fixed inset-0 z-50">
-      <button type="button" aria-label="Zamknij" className="absolute inset-0 bg-ink/40" onClick={onClose} />
+      <button type="button" aria-label="Zamknij" className="absolute inset-0 bg-scrim/40" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 flex max-h-[min(92vh,48rem)] flex-col overflow-hidden rounded-t-3xl bg-card shadow-[0_-12px_40px_rgba(28,25,21,0.16)]">
         <div className="shrink-0 px-4 pt-3">
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" />
@@ -228,7 +228,7 @@ export function FormSheet({
       <button
         type="button"
         aria-label="Zamknij"
-        className="fixed inset-0 z-[60] bg-ink/40 sm:hidden"
+        className="fixed inset-0 z-[60] bg-scrim/40 sm:hidden"
         onClick={() => {
           if (!dismissReady.current) return;
           onClose();

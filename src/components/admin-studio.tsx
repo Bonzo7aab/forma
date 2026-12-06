@@ -62,7 +62,7 @@ function AdminStudioBody() {
         ) : (
           <>
             <nav aria-label="Sekcje panelu" className="no-print -mx-4 px-4 sm:mx-0 sm:px-0">
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div className="flex gap-1.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {panelTabs.map(([value, shortLabel, fullLabel]) => {
                   const active = tab === value;
                   return (
@@ -76,7 +76,7 @@ function AdminStudioBody() {
                       }}
                       className={cn(
                         "h-10 shrink-0 rounded-full px-4 text-sm font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-                        active ? "bg-pine text-paper" : "bg-card text-muted ring-1 ring-line hover:bg-paper hover:text-ink",
+                        active ? "bg-pine text-foam" : "bg-card text-muted ring-1 ring-line hover:bg-paper hover:text-ink",
                       )}
                     >
                       <span className="sm:hidden">{shortLabel}</span>
@@ -343,10 +343,10 @@ function ResultsEditor({ overview }: { overview: Overview }) {
               <p className="text-sm text-muted">Najpierw dodaj podopiecznych i ćwiczenia. Potem wpiszesz wyniki w tabeli.</p>
             </Panel>
           ) : (
-            <div className="overflow-x-auto rounded-3xl border border-line bg-card">
+            <div className="overflow-x-auto rounded-3xl border-2 border-line bg-card">
               <table className="w-full min-w-[760px] border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-line text-left text-xs uppercase tracking-[0.14em] text-muted">
+                  <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
                     <th className="sticky left-0 bg-card px-4 py-3 font-medium">Osoba</th>
                     {overview.exercises.map((exercise) => (
                       <th key={exercise.id} className="px-3 py-3 font-medium">
@@ -358,7 +358,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                 </thead>
                 <tbody>
                   {overview.athletes.map((athlete) => (
-                    <tr key={athlete.id} className="border-b border-line/70 last:border-0">
+                    <tr key={athlete.id} className="border-b border-line/35 last:border-0">
                       <th className="sticky left-0 bg-card px-4 py-2 text-left">
                         <span className="block font-medium">{athlete.name}</span>
                         <span className="text-xs font-normal text-muted">{athlete.group || "Bez grupy"}</span>
@@ -506,22 +506,25 @@ function RosterEditor() {
         <h2 className="font-serif text-2xl">Nowa osoba</h2>
         <div className="mt-4">{personForm()}</div>
       </Panel>
-      <Panel>
-        {athletes === undefined ? (
+      {athletes === undefined ? (
+        <Panel>
           <Loader label="Ładowanie osób" />
-        ) : athletes.length === 0 ? (
+        </Panel>
+      ) : athletes.length === 0 ? (
+        <Panel>
           <p className="text-sm text-muted">Lista jest pusta. Dodaj pierwszą osobę albo wczytaj przykład w zakładce Konto.</p>
-        ) : (
+        </Panel>
+      ) : (
           <div className="flex flex-col gap-4">
             {grouped.map((section) => (
-              <section key={section.label} className="overflow-hidden rounded-2xl border border-line">
-                <header className="flex items-baseline justify-between gap-3 border-b border-line bg-paper/60 px-4 py-3">
+              <section key={section.label} className="overflow-hidden rounded-2xl border-2 border-line bg-card">
+                <header className="flex items-baseline justify-between gap-3 border-b border-line/45 bg-paper/60 px-4 py-3">
                   <h3 className="font-serif text-xl tracking-tight">{section.label}</h3>
                   <p className="text-xs text-muted">{peopleCount(section.people.length)}</p>
                 </header>
                 <ul>
                   {section.people.map((athlete) => (
-                    <li key={athlete.id} className="border-b border-line/70 px-4 py-3 last:border-0">
+                    <li key={athlete.id} className="border-b border-line/35 px-4 py-3 last:border-0">
                       {editing === athlete.id ? (
                         <form
                           className="grid gap-3 sm:grid-cols-[1fr_160px_auto]"
@@ -579,8 +582,7 @@ function RosterEditor() {
               </section>
             ))}
           </div>
-        )}
-      </Panel>
+      )}
     </div>
   );
 }

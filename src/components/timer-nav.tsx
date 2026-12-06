@@ -69,7 +69,7 @@ export function TimerNavButton() {
 }
 
 const buttonClass = cn(
-  "inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-3 text-sm font-medium text-paper outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+  "inline-flex h-10 items-center gap-1.5 rounded-full bg-pine px-3 text-sm font-medium text-foam outline-none hover:bg-pine-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
 );
 
 function StopwatchIcon() {

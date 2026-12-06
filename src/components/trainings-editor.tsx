@@ -74,7 +74,7 @@ function TrainingDays({
                   onClick={() => setSelectedId(slot.id)}
                   className={cn(
                     "h-9 shrink-0 rounded-full px-3.5 text-sm font-medium transition-colors outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-                    selected ? "bg-pine text-paper" : "border border-line bg-card text-muted hover:text-ink",
+                    selected ? "bg-pine text-foam" : "border border-line bg-card text-muted hover:text-ink",
                   )}
                 >
                   {weekdayLabel(slot.weekday)} {slot.time}
@@ -314,9 +314,9 @@ function SlotSection({
               type="button"
               onClick={onCreateSession}
               disabled={adding}
-              className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-l-2xl px-3.5 text-sm font-medium text-pine outline-none hover:bg-moss/60 focus-visible:bg-moss/60 disabled:opacity-50"
+              className="inline-flex min-w-0 flex-1 items-center gap-2 rounded-l-2xl px-3.5 text-sm font-medium text-pine-text outline-none hover:bg-moss/60 focus-visible:bg-moss/60 disabled:opacity-50"
             >
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-pine text-paper">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-pine text-foam">
                 <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                   <path d="M10 5v10M5 10h10" strokeLinecap="round" />
                 </svg>
@@ -383,7 +383,7 @@ function SlotSection({
           <div className="flex flex-col gap-4">
             <button
               type="button"
-              className="self-start text-sm font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              className="self-start text-sm font-medium text-pine-text outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
               onClick={() => setHistorySessionId(null)}
             >
               ← Historia
@@ -441,7 +441,7 @@ function HistoryList({
               <button
                 type="button"
                 onClick={() => onOpen(session.id)}
-                className="text-xs font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+                className="text-xs font-medium text-pine-text outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
               >
                 Edytuj
               </button>
@@ -491,7 +491,7 @@ function HistoryList({
                               title="Dopisz na koniec bieżącego treningu"
                               disabled={busy}
                               onClick={() => onCopyItem(item.id)}
-                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
+                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-pine-text outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
                             >
                               {copiedId === item.id ? <CheckIcon /> : <CopyIcon />}
                             </button>

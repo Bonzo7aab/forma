@@ -54,7 +54,7 @@ const tones: Record<ToneName, { background: string; color: string; ring: string;
   prepare: { background: "#8d6b2f", color: "#fffdf8", ring: "#f4ead6", muted: "rgba(255,253,248,0.78)" },
   work: { background: "#1e4d3a", color: "#fffdf8", ring: "#e4c98a", muted: "rgba(255,253,248,0.78)" },
   rest: { background: "#b8432f", color: "#fffdf8", ring: "#f8ebe6", muted: "rgba(255,253,248,0.8)" },
-  done: { background: "#f3efe6", color: "#1c1915", ring: "#1e4d3a", muted: "#645f56" },
+  done: { background: "var(--paper)", color: "var(--ink)", ring: "var(--pine-text)", muted: "var(--muted)" },
   paused: { background: "#243044", color: "#fffdf8", ring: "#e4c98a", muted: "rgba(255,253,248,0.72)" },
 };
 
@@ -278,6 +278,8 @@ function TimerScreen({
   };
   const listedExercise = mode === "stopwatch" ? exercises[splits.length] : phase?.exerciseName;
   const listedDescription = listedExercise ? descriptionFor(listedExercise, exercises, descriptions) : "";
+  const upcomingExercise = upcomingExerciseName(mode, exercises, program?.phases, view.phaseIndex, listedExercise, splits.length);
+  const showSequence = (mode === "countdown" || mode === "sets" || mode === "timer") && exercises.length > 0 && status !== "done";
 
   function show(nowMs: number) {
     setView(viewOf(run.current, nowMs));
@@ -562,16 +564,16 @@ function TimerScreen({
             </IconButton>
           </div>
         </header>
-        {status === "setup" ? <FormatBadges format={activeFormat} onFormat={chooseFormat} /> : null}
+        {status === "setup" ? <FormatBadges format={activeFormat} fade={tone.background} onFormat={chooseFormat} /> : null}
         <p className="sr-only" aria-live="assertive">
           {spoken}
         </p>
 
         {status === "setup" ? (
           mode === "custom" ? (
-            <PlanEditor steps={plan} muted={tone.muted} error={error ?? customIssue} onChange={setPlan} />
+            <PlanEditor steps={plan} muted={tone.muted} error={error ?? customIssue} exercises={exercises} onChange={setPlan} />
           ) : mode === "timer" ? (
-            <TimerSetup seconds={timerSec} muted={tone.muted} error={error} onChange={setTimerSec} />
+            <TimerSetup seconds={timerSec} muted={tone.muted} error={error} exercises={exercises} onChange={setTimerSec} />
           ) : (
             <Setup
               format={activeFormat}
@@ -658,10 +660,21 @@ function TimerScreen({
                 </p>
               ) : null}
               {listedExercise ? (
-                <div key={listedExercise} className="timer-phase mt-2 flex max-w-full items-center justify-center gap-1.5 px-4">
-                  <p className="truncate text-2xl font-semibold">{listedExercise}</p>
-                  <InfoTip label={`Co to jest: ${listedExercise}`} text={listedDescription} />
+                <div key={listedExercise} className="timer-phase mt-2 flex max-w-full flex-col items-center px-4">
+                  <div className="flex max-w-full items-center justify-center gap-1.5">
+                    <p className="truncate text-2xl font-semibold">{listedExercise}</p>
+                    <InfoTip label={`Co to jest: ${listedExercise}`} text={listedDescription} />
+                  </div>
+                  {upcomingExercise ? (
+                    <p className="mt-1 max-w-full truncate text-sm" style={{ color: tone.muted }}>
+                      Następne: {upcomingExercise}
+                    </p>
+                  ) : null}
                 </div>
+              ) : upcomingExercise ? (
+                <p className="timer-phase mt-2 max-w-full truncate px-4 text-sm" style={{ color: tone.muted }}>
+                  Następne: {upcomingExercise}
+                </p>
               ) : null}
               {status === "done" ? (
                 <p className="mt-3 text-sm" style={{ color: tone.muted }}>
@@ -687,6 +700,7 @@ function TimerScreen({
                   </button>
                 </div>
               ) : null}
+              {showSequence ? <ExerciseNames exercises={exercises} muted={tone.muted} /> : null}
               {mode === "stopwatch" && exercises.length > 0 ? (
                 <SplitList
                   exercises={exercises}
@@ -714,7 +728,7 @@ function TimerScreen({
             <button
               type="button"
               onClick={reset}
-              className="h-14 w-full rounded-full bg-pine text-lg font-semibold text-paper outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+              className="h-14 w-full rounded-full bg-pine text-lg font-semibold text-foam outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
             >
               Od nowa
             </button>
@@ -773,9 +787,9 @@ function Setup({
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4">
       <p className="text-sm" style={{ color: muted }}>
         {describeSetup(format, { workSec, restSec, prepareSec }, count)}
-        {exercises.length > 0 ? ` · ${exerciseCountLabel(exercises.length)}` : ""}
       </p>
-      <div className="mt-4 rounded-3xl bg-white/10 px-4">
+      <ExerciseNames exercises={exercises} muted={muted} />
+      <div className="mt-4 flex flex-col gap-2">
         {fields.countLabel ? (
           <Stepper label={fields.countLabel} value={count} min={1} max={99} step={1} display={String(count)} onChange={onCount} />
         ) : null}
@@ -812,15 +826,15 @@ function Setup({
         />
       </div>
       {fields.restChips ? (
-        <div className="mt-4 flex h-10 gap-2">
+        <div className="mt-3 flex gap-2">
           {restChips.map((chip) => (
             <button
               key={chip}
               type="button"
               onClick={() => onRest(chip)}
               className={cn(
-                "h-10 rounded-full px-3 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
-                restSec === chip ? "bg-paper text-ink" : "bg-white/10",
+                "h-9 flex-1 rounded-full border text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
+                restSec === chip ? "border-transparent bg-gold-bright text-pine-deep" : "border-white/25 bg-white/5",
               )}
             >
               {chip}s
@@ -842,11 +856,13 @@ function TimerSetup({
   seconds,
   muted,
   error,
+  exercises,
   onChange,
 }: {
   seconds: number;
   muted: string;
   error: string | null;
+  exercises: string[];
   onChange: (value: number) => void;
 }) {
   return (
@@ -854,7 +870,8 @@ function TimerSetup({
       <p className="text-sm" style={{ color: muted }}>
         Odliczanie {clockLabel(seconds)}
       </p>
-      <div className="mt-4 rounded-3xl bg-white/10 px-4">
+      <ExerciseNames exercises={exercises} muted={muted} />
+      <div className="mt-4">
         <Stepper label="Czas" value={seconds} min={1} max={3599} step={5} display={clockLabel(seconds)} onChange={onChange} />
       </div>
       {error ? <p className="mt-3 text-sm text-gold-bright">{error}</p> : null}
@@ -866,20 +883,23 @@ function PlanEditor({
   steps,
   muted,
   error,
+  exercises,
   onChange,
 }: {
   steps: DraftStep[];
   muted: string;
   error: string | null;
+  exercises: string[];
   onChange: (steps: DraftStep[]) => void;
 }) {
   const summary = describePlan(toPlan(steps));
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <p className="text-sm" style={{ color: muted }}>
-        {summary || "Dodaj pierwszy krok."}
+        {summary || "Ułóż sekwencję warunków."}
       </p>
-      <div className="mt-4 rounded-3xl bg-white/10 px-4 py-1">
+      <ExerciseNames exercises={exercises} muted={muted} />
+      <div className="mt-4">
         <StepList steps={steps} depth={0} onChange={onChange} />
       </div>
       {error ? <p className="mt-3 text-sm text-gold-bright">{error}</p> : null}
@@ -889,12 +909,13 @@ function PlanEditor({
 
 function StepList({ steps, depth, onChange }: { steps: DraftStep[]; depth: number; onChange: (steps: DraftStep[]) => void }) {
   return (
-    <div className={depth > 0 ? "mb-2 ml-3 border-l border-white/20 pl-3" : ""}>
+    <div className="flex flex-col gap-2">
       {steps.map((step, index) => (
         <StepRow
           key={step.id}
           step={step}
           depth={depth}
+          index={index}
           canUp={index > 0}
           canDown={index < steps.length - 1}
           onChange={(next) => onChange(steps.map((item, itemIndex) => (itemIndex === index ? next : item)))}
@@ -910,6 +931,7 @@ function StepList({ steps, depth, onChange }: { steps: DraftStep[]; depth: numbe
 function StepRow({
   step,
   depth,
+  index,
   canUp,
   canDown,
   onChange,
@@ -918,6 +940,7 @@ function StepRow({
 }: {
   step: DraftStep;
   depth: number;
+  index: number;
   canUp: boolean;
   canDown: boolean;
   onChange: (step: DraftStep) => void;
@@ -927,25 +950,32 @@ function StepRow({
   const min = step.kind === "work" || step.kind === "stopwatch" ? 0 : 1;
   const value = step.kind === "repeat" ? step.count : step.sec;
   const max = step.kind === "repeat" ? 99 : 3599;
+  const label = draftLabel(step.kind);
   return (
-    <div className="border-t border-white/10 py-3 first:border-t-0">
-      <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 text-sm font-medium">{draftLabel(step.kind)}</span>
-        <div className="flex shrink-0 items-center gap-1">
-          <StepButton label={`Wyżej: ${draftLabel(step.kind)}`} disabled={!canUp} onClick={() => onMove(-1)}>
-            ↑
-          </StepButton>
-          <StepButton label={`Niżej: ${draftLabel(step.kind)}`} disabled={!canDown} onClick={() => onMove(1)}>
-            ↓
-          </StepButton>
-          <StepButton label={`Usuń: ${draftLabel(step.kind)}`} disabled={false} onClick={onRemove}>
-            ×
-          </StepButton>
+    <article className={cn("rounded-2xl px-3 py-2.5", depth > 0 ? "bg-black/15" : "bg-white/10")}>
+      <div className="flex items-center gap-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
+          <ConditionIcon kind={step.kind} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{label}</p>
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-white/55">{index + 1}</p>
+        </div>
+        <div className="flex shrink-0 items-center">
+          <ConditionTool label={`Wyżej: ${label}`} disabled={!canUp} onClick={() => onMove(-1)}>
+            <path d="M6 11.5 10 7.5l4 4" strokeLinecap="round" strokeLinejoin="round" />
+          </ConditionTool>
+          <ConditionTool label={`Niżej: ${label}`} disabled={!canDown} onClick={() => onMove(1)}>
+            <path d="M6 8.5 10 12.5l4-4" strokeLinecap="round" strokeLinejoin="round" />
+          </ConditionTool>
+          <ConditionTool label={`Usuń: ${label}`} disabled={false} onClick={onRemove}>
+            <path d="M6.5 6.5l7 7M13.5 6.5l-7 7" strokeLinecap="round" />
+          </ConditionTool>
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-end gap-2">
+      <div className="mt-2 flex items-center justify-end gap-2 pl-10">
         <StepButton
-          label={`Mniej: ${draftLabel(step.kind)}`}
+          label={`Mniej: ${label}`}
           disabled={value <= min}
           onClick={() => onChange(step.kind === "repeat" ? { ...step, count: clamp(value - 1, min, max) } : { ...step, sec: clamp(value - 5, min, max) })}
         >
@@ -953,7 +983,7 @@ function StepRow({
         </StepButton>
         <span className="w-[5.75rem] text-center text-lg font-semibold tabular-nums">{draftDisplay(step)}</span>
         <StepButton
-          label={`Więcej: ${draftLabel(step.kind)}`}
+          label={`Więcej: ${label}`}
           disabled={value >= max}
           onClick={() => onChange(step.kind === "repeat" ? { ...step, count: clamp(value + 1, min, max) } : { ...step, sec: clamp(value + 5, min, max) })}
         >
@@ -961,11 +991,37 @@ function StepRow({
         </StepButton>
       </div>
       {step.kind === "repeat" ? (
-        <div className="mt-2">
+        <div className="mt-3 border-t border-white/10 pt-3">
           <StepList steps={step.steps} depth={depth + 1} onChange={(next) => onChange({ ...step, steps: next })} />
         </div>
       ) : null}
-    </div>
+    </article>
+  );
+}
+
+function ConditionTool({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="grid size-8 place-items-center rounded-full text-white/80 outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright disabled:opacity-30"
+    >
+      <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+        {children}
+      </svg>
+    </button>
   );
 }
 
@@ -984,53 +1040,278 @@ function AddCondition({ depth, onAdd }: { depth: number; onAdd: (kind: DraftKind
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="my-2 h-11 w-full rounded-full bg-white/10 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/30 text-sm font-medium outline-none hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
       >
+        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
+        </svg>
         Dodaj warunek
       </button>
     );
   }
   return (
-    <div className="my-2 flex flex-wrap gap-2">
-      {options.map((option) => (
-        <button
-          key={option.kind}
-          type="button"
-          onClick={() => {
-            onAdd(option.kind);
-            setOpen(false);
-          }}
-          className="h-10 rounded-full bg-white/15 px-3 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
-        >
-          {option.label}
-        </button>
-      ))}
+    <div className="rounded-2xl border border-white/15 bg-white/5 p-2">
+      <div className="grid grid-cols-2 gap-1.5">
+        {options.map((option) => (
+          <button
+            key={option.kind}
+            type="button"
+            onClick={() => {
+              onAdd(option.kind);
+              setOpen(false);
+            }}
+            className="flex items-center gap-2 rounded-xl px-2.5 py-2.5 text-left text-sm font-medium outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
+          >
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white/10">
+              <ConditionIcon kind={option.kind} />
+            </span>
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        className="mt-1 h-9 w-full rounded-xl text-sm font-medium text-white/70 outline-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright"
+      >
+        Anuluj
+      </button>
     </div>
   );
 }
 
-function FormatBadges({ format, onFormat }: { format?: string; onFormat: (id: string) => void }) {
-  const selectedId = format && format !== "seria" ? format : "seria";
+function ConditionIcon({ kind }: { kind: DraftKind }) {
+  const stroke = {
+    viewBox: "0 0 20 20",
+    className: "h-3.5 w-3.5",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    "aria-hidden": true,
+  } as const;
+  if (kind === "prepare") {
+    return (
+      <svg {...stroke}>
+        <path d="M5.5 16.2V4.2h8.2l-1.6 2.6 1.6 2.6H5.5" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (kind === "work") {
+    return (
+      <svg {...stroke}>
+        <path d="M7.2 5.2v9.6L14.6 10 7.2 5.2Z" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (kind === "rest") {
+    return (
+      <svg {...stroke}>
+        <path d="M7 5.2v9.6M13 5.2v9.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === "stopwatch") {
+    return (
+      <svg {...stroke}>
+        <circle cx="10" cy="11.2" r="5" />
+        <path d="M10 11.2V8.4M8.5 3.8h3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === "timer") {
+    return (
+      <svg {...stroke}>
+        <circle cx="10" cy="10" r="6" />
+        <path d="M10 10V6.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
   return (
-    <div role="group" aria-label="Rodzaj" className="mt-4 flex shrink-0 gap-2 overflow-x-auto pb-1">
-      {formatChoices.map((kind) => {
-        const selected = selectedId === kind.id;
-        return (
-          <button
-            key={kind.id}
-            type="button"
-            aria-pressed={selected}
-            onClick={() => onFormat(kind.id)}
-            className={cn(
-              "h-9 shrink-0 rounded-full px-3 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
-              selected ? "bg-gold-bright text-pine-deep" : "bg-white/10",
-            )}
-          >
-            {kind.label}
-          </button>
-        );
-      })}
+    <svg {...stroke}>
+      <path d="M14.4 7.4A4.6 4.6 0 1 0 14.8 12" strokeLinecap="round" />
+      <path d="M14.4 4.8v2.8h-2.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function FormatBadges({ format, fade, onFormat }: { format?: string; fade: string; onFormat: (id: string) => void }) {
+  const selectedId = format && format !== "seria" ? format : "seria";
+  const scroller = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    function measure() {
+      const node = scroller.current;
+      if (!node) return;
+      const max = node.scrollWidth - node.clientWidth;
+      setEdges({ start: node.scrollLeft > 8, end: max - node.scrollLeft > 8 });
+    }
+    const selected = el.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (selected) {
+      const left = selected.offsetLeft - (el.clientWidth - selected.offsetWidth) / 2;
+      el.scrollTo({ left: Math.max(0, left) });
+    }
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    for (const child of el.children) observer.observe(child);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, [selectedId]);
+
+  function scrollToEdge(side: "start" | "end") {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollTo({ left: side === "end" ? el.scrollWidth : 0, behavior: "smooth" });
+  }
+
+  return (
+    <div className="relative mt-4">
+      <div
+        ref={scroller}
+        role="group"
+        aria-label="Rodzaj"
+        className="flex gap-2.5 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {formatChoices.map((kind) => {
+          const selected = selectedId === kind.id;
+          return (
+            <button
+              key={kind.id}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => onFormat(kind.id)}
+              className={cn(
+                "inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
+                selected ? "border-transparent bg-gold-bright text-pine-deep" : "border-white/25 bg-white/5",
+              )}
+            >
+              <FormatIcon id={kind.id} />
+              {kind.label}
+            </button>
+          );
+        })}
+      </div>
+      {edges.start ? <ScrollEdge side="start" fade={fade} onClick={() => scrollToEdge("start")} /> : null}
+      {edges.end ? <ScrollEdge side="end" fade={fade} onClick={() => scrollToEdge("end")} /> : null}
     </div>
+  );
+}
+
+function ScrollEdge({ side, fade, onClick }: { side: "start" | "end"; fade: string; onClick: () => void }) {
+  const end = side === "end";
+  return (
+    <>
+      <div
+        aria-hidden
+        className={cn("pointer-events-none absolute inset-y-0 w-12", end ? "right-0" : "left-0")}
+        style={{ background: `linear-gradient(to ${end ? "left" : "right"}, ${fade} 30%, transparent)` }}
+      />
+      <button
+        type="button"
+        aria-label={end ? "Przewiń na koniec" : "Przewiń na początek"}
+        onClick={onClick}
+        className={cn(
+          "absolute top-1/2 z-10 grid size-6 -translate-y-1/2 place-items-center rounded-full bg-white/15 outline-none hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
+          end ? "right-0" : "left-0",
+        )}
+      >
+        <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <path d={end ? "M8 5.5 12.5 10 8 14.5" : "M12 5.5 7.5 10 12 14.5"} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </>
+  );
+}
+
+function FormatIcon({ id }: { id: string }) {
+  const stroke = {
+    viewBox: "0 0 20 20",
+    className: "h-3.5 w-3.5",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    "aria-hidden": true,
+  } as const;
+  if (id === "EMOM" || id === "E2MOM") {
+    return (
+      <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" aria-hidden>
+        <circle cx="10" cy="10" r="6.2" fill="none" stroke="currentColor" strokeWidth="1.7" />
+        <text x="10" y="13.5" textAnchor="middle" fill="currentColor" stroke="none" fontSize="9" fontWeight="700">
+          {id === "EMOM" ? "1" : "2"}
+        </text>
+      </svg>
+    );
+  }
+  if (id === "Timer") {
+    return (
+      <svg {...stroke}>
+        <circle cx="10" cy="10.5" r="5.6" />
+        <path d="M10 10.5V7.4M8.2 3.4h3.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === "Własny") {
+    return (
+      <svg {...stroke}>
+        <path d="M4 6.5h12M4 10h12M4 13.5h12" strokeLinecap="round" />
+        <circle cx="8" cy="6.5" r="1.35" fill="currentColor" stroke="none" />
+        <circle cx="13" cy="10" r="1.35" fill="currentColor" stroke="none" />
+        <circle cx="7" cy="13.5" r="1.35" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
+  if (id === "seria") {
+    return (
+      <svg {...stroke}>
+        <rect x="4.5" y="4" width="11" height="3" rx="1" />
+        <rect x="4.5" y="8.5" width="11" height="3" rx="1" />
+        <rect x="4.5" y="13" width="11" height="3" rx="1" />
+      </svg>
+    );
+  }
+  if (id === "AMRAP") {
+    return (
+      <svg {...stroke}>
+        <path d="M14.6 7.2A5 5 0 1 0 15 12" strokeLinecap="round" />
+        <path d="M14.6 4.4v3.2h-3.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (id === "Tabata") {
+    return (
+      <svg {...stroke}>
+        <rect x="3.2" y="6" width="8.2" height="8" rx="1.4" />
+        <rect x="13" y="6" width="3.8" height="8" rx="1.2" />
+      </svg>
+    );
+  }
+  if (id === "For Time") {
+    return (
+      <svg {...stroke}>
+        <circle cx="10" cy="11.2" r="5.2" />
+        <path d="M10 11.2V8.2M8.4 3.6h3.2M10 3.6v2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (id === "Obwód") {
+    return (
+      <svg {...stroke}>
+        <path d="M7.4 6.4h5.2a3.4 3.4 0 0 1 0 6.8H7.4a3.4 3.4 0 0 1 0-6.8Z" />
+        <path d="M8.6 8.2 6.4 9.8l2.2 1.6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...stroke}>
+      <path d="M4 5.5h8.5M4 9h8.5M4 12.5h5" strokeLinecap="round" />
+      <path d="M14.2 8.2v6.2M11.8 12.2 14.2 14.6 16.6 12.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
@@ -1052,14 +1333,17 @@ function Stepper({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-white/10 py-3 first:border-t-0">
-      <span className="min-w-0 text-sm font-medium">{label}</span>
-      <div className="flex shrink-0 items-center gap-2">
-        <StepButton label={`Mniej: ${label}`} disabled={value <= min} onClick={() => onChange(clamp(value - step, min, max))}>
+    <div className="flex items-center gap-2.5 rounded-2xl bg-white/10 px-3 py-2.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
+        <SetupGlyph label={label} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{label}</span>
+      <div className="flex shrink-0 items-center gap-1">
+        <StepButton compact label={`Mniej: ${label}`} disabled={value <= min} onClick={() => onChange(clamp(value - step, min, max))}>
           −
         </StepButton>
-        <span className="w-[5.75rem] text-center text-lg font-semibold tabular-nums">{display}</span>
-        <StepButton label={`Więcej: ${label}`} disabled={value >= max} onClick={() => onChange(clamp(value + step, min, max))}>
+        <span className={cn("text-center font-semibold tabular-nums", display.length > 5 ? "w-[5.25rem] text-sm" : "w-14 text-base")}>{display}</span>
+        <StepButton compact label={`Więcej: ${label}`} disabled={value >= max} onClick={() => onChange(clamp(value + step, min, max))}>
           +
         </StepButton>
       </div>
@@ -1067,15 +1351,80 @@ function Stepper({
   );
 }
 
+function SetupGlyph({ label }: { label: string }) {
+  const stroke = {
+    viewBox: "0 0 20 20",
+    className: "h-3.5 w-3.5",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    "aria-hidden": true,
+  } as const;
+  if (label.startsWith("Przerwa")) {
+    return (
+      <svg {...stroke}>
+        <path d="M7 5.2v9.6M13 5.2v9.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (label === "Rundy") {
+    return (
+      <svg {...stroke}>
+        <rect x="4.5" y="4" width="11" height="3" rx="1" />
+        <rect x="4.5" y="8.5" width="11" height="3" rx="1" />
+        <rect x="4.5" y="13" width="11" height="3" rx="1" />
+      </svg>
+    );
+  }
+  if (label === "Minuty" || label === "Czas") {
+    return (
+      <svg {...stroke}>
+        <circle cx="10" cy="10" r="6" />
+        <path d="M10 10V6.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (label === "Okno") {
+    return (
+      <svg {...stroke}>
+        <rect x="4" y="4" width="12" height="12" rx="2" />
+        <path d="M4 9h12" />
+      </svg>
+    );
+  }
+  if (label === "Przygotowanie") {
+    return (
+      <svg {...stroke}>
+        <path d="M5.5 16.2V4.2h8.2l-1.6 2.6 1.6 2.6H5.5" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (label === "Praca") {
+    return (
+      <svg {...stroke}>
+        <path d="M7.2 5.2v9.6L14.6 10 7.2 5.2Z" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...stroke}>
+      <circle cx="10" cy="11.2" r="5" />
+      <path d="M10 11.2V8.4M8.5 3.8h3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function StepButton({
   label,
   disabled,
   onClick,
+  compact = false,
   children,
 }: {
   label: string;
   disabled: boolean;
   onClick: () => void;
+  compact?: boolean;
   children: string;
 }) {
   return (
@@ -1084,7 +1433,10 @@ function StepButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid h-11 w-11 place-items-center rounded-full bg-white/15 text-2xl leading-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright disabled:opacity-35"
+      className={cn(
+        "grid place-items-center rounded-full bg-white/15 leading-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright disabled:opacity-35",
+        compact ? "size-9 text-xl" : "h-11 w-11 text-2xl",
+      )}
     >
       {children}
     </button>
@@ -1153,6 +1505,7 @@ function SplitList({
       {exercises.map((name, index) => {
         const split = splits[index];
         const next = enabled && split === undefined && splits.length === index;
+        const following = enabled && split === undefined && splits.length + 1 === index;
         return (
           <li key={`${name}-${index}`} className="border-t border-white/15 first:border-t-0">
             <button
@@ -1169,7 +1522,7 @@ function SplitList({
               </span>
               <span className="min-w-0 flex-1 truncate">{name}</span>
               <span className="shrink-0 tabular-nums" style={{ color: muted }}>
-                {split !== undefined ? formatCountUp(split) : next ? "Teraz" : ""}
+                {split !== undefined ? formatCountUp(split) : next ? "Teraz" : following ? "Następne" : ""}
               </span>
             </button>
           </li>
@@ -1177,6 +1530,39 @@ function SplitList({
       })}
     </ul>
   );
+}
+
+function ExerciseNames({ exercises, muted }: { exercises: string[]; muted: string }) {
+  if (exercises.length === 0) return null;
+  return (
+    <ol className="mt-4 max-h-40 w-full max-w-sm overflow-y-auto">
+      {exercises.map((name, index) => (
+        <li key={`${name}-${index}`} className="flex items-baseline gap-3 border-t border-white/15 py-1.5 text-sm first:border-t-0">
+          <span className="w-5 shrink-0 tabular-nums" style={{ color: muted }}>
+            {index + 1}
+          </span>
+          <span className="min-w-0 flex-1 truncate">{name}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function upcomingExerciseName(
+  mode: TimerMode,
+  exercises: string[],
+  phases: Phase[] | undefined,
+  phaseIndex: number,
+  current: string | undefined,
+  splitCount: number,
+) {
+  if (mode === "stopwatch") return exercises[splitCount + 1];
+  if (mode === "countdown" || mode === "sets" || mode === "timer" || !phases) return undefined;
+  for (let index = phaseIndex + 1; index < phases.length; index += 1) {
+    const name = phases[index]?.exerciseName;
+    if (name && name !== current) return name;
+  }
+  return undefined;
 }
 
 function TransportButton({ paused, onClick }: { paused: boolean; onClick: () => void }) {
@@ -1286,14 +1672,6 @@ function descriptionFor(name: string, exercises: string[], descriptions: string[
   return index >= 0 ? (descriptions[index] ?? "").trim() : "";
 }
 
-function exerciseCountLabel(count: number) {
-  if (count === 1) return "1 ćwiczenie";
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} ćwiczenia`;
-  return `${count} ćwiczeń`;
-}
-
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
@@ -1305,10 +1683,16 @@ function smoothStep(value: number) {
 
 function mixColor(from: string, to: string, amount: number) {
   const blend = Math.min(1, Math.max(0, amount));
-  const start = hexRgb(from);
-  const end = hexRgb(to);
+  const start = hexRgb(resolveColor(from));
+  const end = hexRgb(resolveColor(to));
   const channel = (index: number) => Math.round(start[index] + (end[index] - start[index]) * blend);
   return `rgb(${channel(0)}, ${channel(1)}, ${channel(2)})`;
+}
+
+function resolveColor(color: string) {
+  if (!color.startsWith("var(") || typeof window === "undefined") return color;
+  const name = color.slice(4, -1).trim();
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || color;
 }
 
 function hexRgb(hex: string): [number, number, number] {

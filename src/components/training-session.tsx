@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -181,7 +181,10 @@ export function WorkoutPlan({
   composeToken?: number;
 }) {
   const detail = useSessionDetail(sessionId);
+  const { createBlock } = useTrainingActions();
   const [composer, setComposer] = useState<string | null>(null);
+  const [addingSeries, setAddingSeries] = useState(false);
+  const [seriesError, setSeriesError] = useState<string | null>(null);
   const openedToken = useRef(0);
 
   useEffect(() => {
@@ -232,9 +235,23 @@ export function WorkoutPlan({
           composing={composer === block.id}
           onCompose={() => setComposer(block.id)}
           onStop={() => setComposer(null)}
-          onAddBlock={index === detail.blocks.length - 1 ? true : undefined}
         />
       ))}
+      <AddSeriesMenu
+        pending={addingSeries}
+        onAdd={async (format) => {
+          setAddingSeries(true);
+          setSeriesError(null);
+          try {
+            await createBlock({ sessionId, format: format || defaultSeriesKind });
+          } catch (cause) {
+            setSeriesError(errorText(cause));
+          } finally {
+            setAddingSeries(false);
+          }
+        }}
+      />
+      {seriesError ? <p className="px-4 text-sm text-clay sm:px-0">{seriesError}</p> : null}
     </div>
   );
 }
@@ -250,7 +267,6 @@ function ExercisePackage({
   composing,
   onCompose,
   onStop,
-  onAddBlock,
 }: {
   sessionId: string;
   block: Block;
@@ -262,12 +278,10 @@ function ExercisePackage({
   composing: boolean;
   onCompose: () => void;
   onStop: () => void;
-  onAddBlock?: boolean;
 }) {
-  const { setBlockSets, setBlockTiming, removeBlock, createBlock } = useTrainingActions();
+  const { setBlockSets, setBlockTiming, removeBlock } = useTrainingActions();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [timerOpen, setTimerOpen] = useState(false);
   const [kindOpen, setKindOpen] = useState(false);
@@ -332,7 +346,7 @@ function ExercisePackage({
   const kindLabel = blockKindLabel(block.sets, block.format);
 
   return (
-    <section className="bg-gold-soft/70 p-4 sm:rounded-2xl">
+    <section className="bg-gold-soft/70 px-3 py-2.5 sm:rounded-2xl sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5">
           <input
@@ -355,24 +369,16 @@ function ExercisePackage({
             {kindLabel}
           </button>
         </label>
-        {onAddBlock ? (
-          <AddSeriesMenu
-            pending={adding}
-            onAdd={async (format) => {
-              setAdding(true);
-              setError(null);
-              try {
-                await createBlock({ sessionId, format: format || defaultSeriesKind });
-              } catch (cause) {
-                setError(errorText(cause));
-              } finally {
-                setAdding(false);
-              }
-            }}
-          />
-        ) : null}
-        {canRemove ? (
-          <div className="ml-auto">
+        <div className="ml-auto flex items-center">
+          <button
+            type="button"
+            aria-label={`Stoper: ${timerLabel}`}
+            onClick={() => setTimerOpen(true)}
+            className="grid h-8 w-8 place-items-center rounded-full text-pine-text outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            <PlayIcon />
+          </button>
+          {canRemove ? (
             <QuietMenu label="Opcje serii" onClose={() => setConfirm(false)}>
               {confirm ? (
                 <div className="px-2 py-1.5">
@@ -406,8 +412,8 @@ function ExercisePackage({
                 </MenuButton>
               )}
             </QuietMenu>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
       {timingLine ? <p className="mt-1 text-xs text-muted">{timingLine}</p> : null}
       {block.items.length === 0 && !composing ? (
@@ -464,6 +470,14 @@ function ExercisePackage({
         }}
       />
     </section>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
+      <path d="M7 4.8v10.4L15.2 10 7 4.8Z" />
+    </svg>
   );
 }
 
@@ -577,7 +591,7 @@ function AddSeriesMenu({
   );
 
   return (
-    <div className="relative" ref={menuRef}>
+    <div className="relative px-4 sm:px-0" ref={menuRef}>
       <button
         type="button"
         aria-label="Dodaj serię. Dwukrotne stuknięcie dodaje Obwód."
@@ -586,11 +600,12 @@ function AddSeriesMenu({
         aria-haspopup="menu"
         disabled={pending}
         onClick={onPlusClick}
-        className="grid h-9 w-9 place-items-center rounded-full text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
+        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line bg-card/80 text-sm font-medium text-ink outline-none hover:border-pine/40 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50"
       >
-        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-          <path d="M10 4v12M4 10h12" />
+        <svg viewBox="0 0 20 20" className="h-4 w-4 text-pine-text" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+          <path d="M10 4v12M4 10h12" strokeLinecap="round" />
         </svg>
+        Dodaj serię
       </button>
       {open && narrow ? (
         <Drawer open title="Rodzaj serii" onClose={close}>
@@ -598,7 +613,7 @@ function AddSeriesMenu({
         </Drawer>
       ) : null}
       {open && !narrow ? (
-        <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-56 rounded-2xl border border-line bg-card p-1.5 shadow-lg">
+        <div role="menu" className="absolute bottom-full left-1/2 z-30 mb-2 w-72 -translate-x-1/2 rounded-2xl border border-line bg-card p-1.5 shadow-lg">
           {options}
         </div>
       ) : null}
@@ -612,7 +627,7 @@ function PlanActions({ composing, onAdd }: { composing: boolean; onAdd: () => vo
     <button
       type="button"
       onClick={onAdd}
-      className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-dashed border-pine/40 bg-card/60 text-sm font-medium text-pine outline-none hover:border-pine hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+      className="mt-2 flex h-10 w-full items-center justify-center rounded-xl border border-dashed border-pine/40 bg-card/60 text-sm font-medium text-pine-text outline-none hover:border-pine hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:mt-3 sm:h-11"
     >
       Dodaj ćwiczenie
     </button>
@@ -806,14 +821,18 @@ function exerciseDescription(item: Item, library: Example[]) {
   return (linked?.description || named?.description || "").trim();
 }
 
+function stopDrag(event: { stopPropagation: () => void }) {
+  event.stopPropagation();
+}
+
 function ExerciseLabel({ item, description }: { item: Item; description: string }) {
   return (
-    <div className="min-w-0 flex-1 touch-manipulation">
-      <div className="flex min-w-0 items-center gap-1">
-        <p className="min-w-0 truncate font-medium tracking-tight">{item.name}</p>
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <p className="min-w-0 truncate text-sm font-medium leading-5 tracking-tight sm:text-base">{item.name}</p>
+      {item.reps ? <span className="shrink-0 text-sm leading-5 text-muted">{item.reps}</span> : null}
+      <span className="empty:hidden" onPointerDown={stopDrag} onMouseDown={stopDrag} onTouchStart={stopDrag}>
         <InfoTip label={`Co to jest: ${item.name}`} text={description} className="text-muted" />
-      </div>
-      {item.reps ? <p className="mt-0.5 text-sm text-muted">{item.reps}</p> : null}
+      </span>
     </div>
   );
 }
@@ -834,7 +853,8 @@ function ExerciseList({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const order = pendingOrder && sameExerciseSet(pendingOrder, items) && !sameExerciseOrder(pendingOrder, items) ? pendingOrder : items;
@@ -871,7 +891,7 @@ function ExerciseList({
       onDragEnd={(event) => void onDragEnd(event)}
     >
       <SortableContext items={order.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-        <ol className="mt-2">
+        <ol className="mt-1 divide-y divide-ink/15 sm:mt-2">
           {order.map((item, itemIndex) => (
             <WorkoutItem
               key={item.id}
@@ -886,7 +906,7 @@ function ExerciseList({
       </SortableContext>
       <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
         {active ? (
-          <div className="flex items-center gap-2 rounded-xl bg-card px-2 py-2 shadow-[0_8px_24px_rgba(28,25,21,0.16)]">
+          <div className="flex items-center gap-2 rounded-xl bg-card px-2 py-1 shadow-[0_8px_24px_rgba(28,25,21,0.16)] sm:py-2">
             <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{order.findIndex((item) => item.id === active.id) + 1}</span>
             <ExerciseLabel item={active} description={exerciseDescription(active, library)} />
           </div>
@@ -1041,7 +1061,7 @@ function WorkoutItem({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn("py-2.5", isDragging && "relative z-10 opacity-40")}
+      className={cn("py-1.5 sm:py-2.5", isDragging && "relative z-10 opacity-40")}
     >
       {editing ? (
         <form ref={editRef} onSubmit={(event) => event.preventDefault()} onKeyDown={onEditKeyDown} className="relative">
@@ -1085,18 +1105,20 @@ function WorkoutItem({
         </form>
       ) : (
         <div
-          className="flex touch-manipulation items-center gap-2"
+          className="flex touch-manipulation select-none items-center gap-2 [-webkit-touch-callout:none]"
           onClick={onExerciseClick}
           onDoubleClick={onExerciseClick}
           {...attributes}
           {...listeners}
         >
-          <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{index + 1}</span>
+          <span className="w-4 shrink-0 text-sm tabular-nums leading-5 text-muted">{index + 1}</span>
           <ExerciseLabel item={item} description={description} />
           <div
             ref={deleteRef}
             className="flex shrink-0 items-center gap-1.5"
-            onPointerDown={(event) => event.stopPropagation()}
+            onPointerDown={stopDrag}
+            onMouseDown={stopDrag}
+            onTouchStart={stopDrag}
           >
             {confirm ? <span className="text-sm text-clay">Usunąć?</span> : null}
             <button
@@ -1105,7 +1127,7 @@ function WorkoutItem({
               disabled={pending}
               onClick={() => void onDeleteClick()}
               className={cn(
-                "grid h-8 w-8 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50",
+                "grid size-6 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50 sm:size-8",
                 confirm ? "text-clay hover:bg-clay-soft" : "text-muted hover:bg-card hover:text-clay",
               )}
             >

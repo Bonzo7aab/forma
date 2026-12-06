@@ -5,6 +5,7 @@ import { RegisterServiceWorker } from "@/components/register-sw";
 import { TimerNavProvider } from "@/components/timer-nav";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { appVersion, siteOrigin } from "@/lib/site";
+import { themeBootScript, themeColorDark, themeColorLight } from "@/lib/theme";
 import "./globals.css";
 
 const nunito = Nunito({
@@ -34,12 +35,18 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f3efe6",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: themeColorLight },
+    { media: "(prefers-color-scheme: dark)", color: themeColorDark },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="pl" className={`${nunito.variable} h-full antialiased`}>
+    <html lang="pl" className={`${nunito.variable} h-full antialiased`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+      </head>
       <body className="min-h-full">
         <RegisterServiceWorker version={appVersion()} />
         <Suspense fallback={<div className="min-h-screen bg-paper" />}>

@@ -338,7 +338,7 @@ function FilterChip({
       className={cn(
         "h-9 shrink-0 rounded-full px-3 text-sm transition-colors",
         active
-          ? "bg-pine text-paper"
+          ? "bg-pine text-foam"
           : tone === "gold"
             ? "border border-gold bg-gold-soft text-gold"
             : "border border-line text-muted hover:text-ink",

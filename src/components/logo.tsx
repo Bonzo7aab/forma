@@ -26,35 +26,23 @@ export function Logo({
       className="flex items-center gap-2.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pine sm:gap-3"
     >
       <Mark onDark={onDark} className={compact ? "size-9 sm:size-11" : "size-11"} />
-      <span>
-        <span
-          className={cn(
-            "block font-sans font-bold leading-none tracking-tight",
-            compact ? "text-2xl sm:text-[1.65rem]" : "text-[1.65rem]",
-            onDark ? "text-paper" : "text-ink",
-          )}
-        >
-          Forma
-        </span>
-        <span
-          className={cn(
-            "mt-1 flex items-center gap-2 text-[0.62rem] font-medium uppercase tracking-[0.24em]",
-            compact && "max-sm:hidden",
-            onDark ? "text-paper/70" : "text-muted",
-          )}
-        >
-          <span className={`h-px w-3.5 ${onDark ? "bg-gold-bright" : "bg-gold"}`} aria-hidden />
-          Cztery kwartały
-        </span>
+      <span
+        className={cn(
+          "font-sans font-bold leading-none tracking-tight",
+          compact ? "text-2xl sm:text-[1.65rem]" : "text-[1.65rem]",
+          onDark ? "text-foam" : "text-ink",
+        )}
+      >
+        Forma
       </span>
     </Link>
   );
 }
 
 function Mark({ onDark, className }: { onDark: boolean; className?: string }) {
-  const ground = onDark ? "var(--paper)" : "var(--pine)";
-  const ink = onDark ? "var(--pine)" : "var(--paper)";
-  const gold = onDark ? "var(--gold)" : "var(--gold-bright)";
+  const ground = onDark ? "var(--foam)" : "var(--pine)";
+  const ink = onDark ? "var(--pine)" : "var(--foam)";
+  const gold = onDark ? "#8d6b2f" : "var(--gold-bright)";
 
   return (
     <svg viewBox="0 0 40 40" className={cn("shrink-0", className ?? "size-11")} aria-hidden="true">

@@ -67,7 +67,10 @@ export default defineSchema({
     imageId: v.id("_storage"),
     takenAt: v.optional(v.number()),
     sortOrder: v.optional(v.number()),
-  }).index("by_group", ["groupId"]),
+    shareCode: v.optional(v.string()),
+  })
+    .index("by_group", ["groupId"])
+    .index("by_shareCode", ["shareCode"]),
   groupSessions: defineTable({
     groupId: v.id("groups"),
     tokenHash: v.string(),

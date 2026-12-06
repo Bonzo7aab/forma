@@ -7,6 +7,7 @@ import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Logo } from "@/components/logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { TimerNavButton } from "@/components/timer-nav";
 import { Button, Drawer, Loader } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -69,14 +70,25 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
     router.refresh();
   }
 
+  function chooseMode(mode: "admin" | "user") {
+    if (mode === "admin") {
+      if (!onAdmin) router.push("/admin");
+      return;
+    }
+    if (onAdmin) router.push("/");
+  }
+
   return (
     <>
       <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
           <Logo compact onClick={() => writeGroupToken(null)} />
-          <div className="flex items-center gap-2">
-            <TimerNavButton />
-            <div className="hidden items-center gap-2 sm:flex">
+          <div className="flex min-w-0 items-center gap-2">
+            <ThemeToggle className={cn("order-1", session === "loading" ? undefined : "max-sm:hidden")} />
+            <div className="order-2 flex">
+              <TimerNavButton />
+            </div>
+            <div className="order-3 hidden items-center gap-2 sm:flex">
               <DesktopNav
                 session={session}
                 onAdmin={onAdmin}
@@ -86,9 +98,16 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
                 onExamples={onExamples}
                 onKonto={onKonto}
                 onChangeGroup={onChangeGroup}
-                onSignOut={onSignOut}
               />
             </div>
+            {session === "in" ? <NavModeSwitch admin={onAdmin} onChoose={chooseMode} className="order-none sm:order-4" /> : null}
+            {session === "in" ? (
+              <div className="order-5 hidden sm:block">
+                <Button variant="secondary" onClick={() => void onSignOut()}>
+                  Wyloguj
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
@@ -102,23 +121,30 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
             <div className="flex h-14 w-full items-center justify-center">
               <Loader compact label="Ładowanie" />
             </div>
-          ) : session === "in" ? (
+          ) : session === "in" && onAdmin ? (
             <>
-              <TabLink href="/admin" label="Panel" active={onPanel || onKonto} icon={<PanelIcon />} />
+              <TabLink href="/admin" label="Panel" active={onPanel} icon={<PanelIcon />} />
               <TabLink href="/admin/trening" label="Trening" active={onTraining} icon={<TrainingIcon />} />
-              <TabLink href="/" label="Forma" active={onPublic} icon={<HomeIcon />} />
               <TabButton
                 label="Więcej"
-                active={moreOpen || onLibrary || onExamples}
+                active={moreOpen || onLibrary || onExamples || onKonto}
                 open={moreOpen}
                 icon={<MoreIcon />}
                 onClick={() => setMoreOpen(true)}
               />
             </>
+          ) : session === "in" ? (
+            <>
+              {onChangeGroup ? (
+                <TabButton label="Zmień grupę" active={false} icon={<GroupIcon />} onClick={onChangeGroup} />
+              ) : null}
+              <TabButton label="Więcej" active={moreOpen} open={moreOpen} icon={<MoreIcon />} onClick={() => setMoreOpen(true)} />
+            </>
           ) : (
             <>
               <TabLink href="/" label="Forma" active={onPublic} icon={<HomeIcon />} />
               <TabLink href="/logowanie" label="Logowanie" active={pathname.startsWith("/logowanie")} icon={<LoginIcon />} />
+              <TabButton label="Więcej" active={moreOpen} open={moreOpen} icon={<MoreIcon />} onClick={() => setMoreOpen(true)} />
             </>
           )}
         </div>
@@ -126,24 +152,14 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
 
       <Drawer open={moreOpen} title="Więcej" onClose={closeMore}>
         <div className="flex flex-col gap-2">
-          {session === "in" ? (
+          {session === "in" && onAdmin ? (
             <>
               <MoreLink href="/admin/trening?widok=biblioteka" label="Biblioteka" active={onLibrary} onClick={closeMore} />
               <MoreLink href="/admin/trening?widok=przyklady" label="Przykłady" active={onExamples} onClick={closeMore} />
               <MoreLink href="/admin?widok=konto" label="Konto" active={onKonto} onClick={closeMore} />
             </>
           ) : null}
-          {onChangeGroup ? (
-            <Button
-              className="h-12 w-full"
-              onClick={() => {
-                closeMore();
-                onChangeGroup();
-              }}
-            >
-              Zmień grupę
-            </Button>
-          ) : null}
+          <ThemeToggle menu />
           {session === "in" ? (
             <Button variant="secondary" className="h-12 w-full" onClick={() => void onSignOut()}>
               Wyloguj
@@ -161,6 +177,43 @@ function sessionOf(viewer: { username: string } | null | undefined) {
   return "in" as const;
 }
 
+function NavModeSwitch({
+  admin,
+  onChoose,
+  className,
+}: {
+  admin: boolean;
+  onChoose: (mode: "admin" | "user") => void;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label="Tryb nawigacji" className={cn("flex shrink-0 items-center rounded-full bg-gold-soft p-0.5 ring-1 ring-gold/40 sm:p-1", className)}>
+      <ModeButton pressed={admin} onClick={() => onChoose("admin")}>
+        Admin
+      </ModeButton>
+      <ModeButton pressed={!admin} onClick={() => onChoose("user")}>
+        Użytkownik
+      </ModeButton>
+    </div>
+  );
+}
+
+function ModeButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        "rounded-full px-2 py-1 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:px-3 sm:py-1.5 sm:text-sm",
+        pressed ? "bg-gold text-pine-deep" : "text-gold hover:bg-gold/15",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function DesktopNav({
   session,
   onAdmin,
@@ -170,7 +223,6 @@ function DesktopNav({
   onExamples,
   onKonto,
   onChangeGroup,
-  onSignOut,
 }: {
   session: "loading" | "in" | "out";
   onAdmin: boolean;
@@ -180,49 +232,39 @@ function DesktopNav({
   onExamples: boolean;
   onKonto: boolean;
   onChangeGroup?: () => void;
-  onSignOut: () => Promise<void>;
 }) {
   const item = "rounded-full px-3 py-1.5 text-sm";
+  const links =
+    session === "loading" ? (
+      <Loader compact label="Ładowanie" className="px-3" />
+    ) : session === "in" && onAdmin ? (
+      <>
+        <Link href="/admin" aria-current={onPanel ? "page" : undefined} className={desktopLink(item, onPanel)}>
+          Panel
+        </Link>
+        <Link href="/admin/trening" aria-current={onTraining ? "page" : undefined} className={desktopLink(item, onTraining)}>
+          Trening
+        </Link>
+        <Link href="/admin/trening?widok=biblioteka" aria-current={onLibrary ? "page" : undefined} className={desktopLink(item, onLibrary)}>
+          Biblioteka
+        </Link>
+        <Link href="/admin/trening?widok=przyklady" aria-current={onExamples ? "page" : undefined} className={desktopLink(item, onExamples)}>
+          Przykłady
+        </Link>
+        <Link href="/admin?widok=konto" aria-current={onKonto ? "page" : undefined} className={desktopLink(item, onKonto)}>
+          Konto
+        </Link>
+      </>
+    ) : session === "out" ? (
+      <Link href="/logowanie" className={desktopLink(item, false)}>
+        Logowanie
+      </Link>
+    ) : null;
+
   return (
     <>
-      <nav className="flex items-center gap-1 rounded-full bg-card p-1 ring-1 ring-line">
-        {session === "loading" ? (
-          <Loader compact label="Ładowanie" className="px-3" />
-        ) : session === "in" ? (
-          <>
-            <Link href="/admin" aria-current={onPanel ? "page" : undefined} className={desktopLink(item, onPanel)}>
-              Panel
-            </Link>
-            <Link href="/admin/trening" aria-current={onTraining ? "page" : undefined} className={desktopLink(item, onTraining)}>
-              Trening
-            </Link>
-            <Link href="/admin/trening?widok=biblioteka" aria-current={onLibrary ? "page" : undefined} className={desktopLink(item, onLibrary)}>
-              Biblioteka
-            </Link>
-            <Link href="/admin/trening?widok=przyklady" aria-current={onExamples ? "page" : undefined} className={desktopLink(item, onExamples)}>
-              Przykłady
-            </Link>
-            <Link href="/admin?widok=konto" aria-current={onKonto ? "page" : undefined} className={desktopLink(item, onKonto)}>
-              Konto
-            </Link>
-            {onAdmin ? (
-              <Link href="/" className={desktopLink(item, false)}>
-                Podgląd publiczny
-              </Link>
-            ) : null}
-          </>
-        ) : (
-          <Link href="/logowanie" className={desktopLink(item, false)}>
-            Logowanie
-          </Link>
-        )}
-      </nav>
+      {links ? <nav className="flex items-center gap-1 rounded-full bg-card p-1 ring-1 ring-line">{links}</nav> : null}
       {onChangeGroup ? <Button onClick={onChangeGroup}>Zmień grupę</Button> : null}
-      {session === "in" ? (
-        <Button variant="secondary" onClick={() => void onSignOut()}>
-          Wyloguj
-        </Button>
-      ) : null}
     </>
   );
 }
@@ -253,7 +295,7 @@ function TabLink({
 function TabButton({
   label,
   active,
-  open = false,
+  open,
   icon,
   onClick,
 }: {
@@ -289,7 +331,7 @@ function MoreLink({
       onClick={onClick}
       className={cn(
         "flex h-12 items-center rounded-full px-4 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-        active ? "bg-pine text-paper" : "border border-line bg-card text-ink hover:bg-gold-soft",
+        active ? "bg-pine text-foam" : "border border-line bg-card text-ink hover:bg-gold-soft",
       )}
     >
       {label}
@@ -300,14 +342,14 @@ function MoreLink({
 function tabClass(active: boolean) {
   return cn(
     "flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-2 py-1.5 text-[0.68rem] font-medium tracking-wide outline-none transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-    active ? "text-pine" : "text-muted hover:text-ink",
+    active ? "text-pine-text" : "text-muted hover:text-ink",
   );
 }
 
 function tabIconClass(active: boolean) {
   return cn(
     "grid size-8 place-items-center rounded-xl transition-colors",
-    active ? "bg-moss text-pine" : "text-muted",
+    active ? "bg-moss text-pine-text" : "text-muted",
   );
 }
 
@@ -315,7 +357,7 @@ function desktopLink(item: string, active: boolean) {
   return cn(
     item,
     "font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-    active ? "bg-pine text-paper" : "text-muted hover:bg-paper hover:text-ink",
+    active ? "bg-pine text-foam" : "text-muted hover:bg-paper hover:text-ink",
   );
 }
 
@@ -335,6 +377,15 @@ function TrainingIcon() {
     <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
       <path d="M6.5 7.5v5M13.5 7.5v5M4 9.5v1M16 9.5v1M6.5 10h7" strokeLinecap="round" />
       <path d="M5 7.5h3v5H5zM12 7.5h3v5h-3z" />
+    </svg>
+  );
+}
+
+function GroupIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M4 6.5h8.5M12.5 6.5 10.2 4.2M12.5 6.5 10.2 8.8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 13.5H7.5M7.5 13.5l2.3 2.3M7.5 13.5l2.3-2.3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

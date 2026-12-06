@@ -172,7 +172,7 @@ function GroupCard({
     <div
       className={cn(
         "rounded-3xl border transition-[background-color,border-color,color] duration-200 ease-out motion-reduce:transition-none",
-        open ? "border-pine bg-pine text-paper" : "border-line bg-card/90 hover:border-pine/40",
+        open ? "border-pine bg-pine text-foam" : "border-line bg-card/90 hover:border-pine/40",
       )}
     >
       <button
@@ -195,7 +195,7 @@ function GroupCard({
           {present ? (
             hasPassword ? (
               <form onSubmit={onSubmit} className="group-panel-body flex flex-col gap-3 px-5 pb-5">
-                <label className="text-xs font-medium uppercase tracking-[0.16em] text-paper/70">
+                <label className="text-xs font-medium uppercase tracking-[0.16em] text-foam/70">
                   Hasło
                   <input
                     ref={field}
@@ -219,13 +219,13 @@ function GroupCard({
                 <button
                   type="submit"
                   disabled={pending || !open}
-                  className="inline-flex h-11 w-full items-center justify-center rounded-full bg-paper text-sm font-medium text-pine outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:opacity-50"
+                  className="inline-flex h-11 w-full items-center justify-center rounded-full bg-paper text-sm font-medium text-pine-text outline-none hover:bg-gold-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foam disabled:opacity-50"
                 >
                   {pending ? "Sprawdzanie…" : "Pokaż statystyki"}
                 </button>
               </form>
             ) : (
-              <p className="group-panel-body px-5 pb-5 text-sm leading-6 text-paper/80">
+              <p className="group-panel-body px-5 pb-5 text-sm leading-6 text-foam/80">
                 Administrator nie ustawił jeszcze hasła tej grupy.
               </p>
             )

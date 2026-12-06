@@ -127,7 +127,7 @@ export function ExerciseEditor() {
                       </p>
                       {exercise.description ? <p className="mt-1 text-sm leading-6 text-muted">{exercise.description}</p> : null}
                     </div>
-                    <span className="shrink-0 rounded-full bg-moss px-2.5 py-1 text-xs font-medium text-pine">{exercise.unit}</span>
+                    <span className="shrink-0 rounded-full bg-moss px-2.5 py-1 text-xs font-medium text-pine-text">{exercise.unit}</span>
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-3 border-t border-line/80 pt-2">
                     <p className="min-w-0 truncate text-xs text-muted">{directionCopy(exercise.higherIsBetter)}</p>

@@ -7,6 +7,7 @@ import { api } from "@convex/_generated/api";
 import { Loader } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { errorText, formatDate } from "@/lib/format";
+import { publicOrigin } from "@/lib/site";
 import { photoTakenAt } from "@/lib/photo-date";
 import { prepareGroupPhoto } from "@/lib/prepare-image";
 
@@ -26,8 +27,8 @@ export function GroupPhotoStrip({
   const [open, setOpen] = useState<string | null>(null);
   if (latest === undefined) return <Loader compact label="Ładowanie zdjęć" className="mb-8" />;
   if (!latest.ok) return null;
-  const photos = latest.photos.slice(0, 3);
-  if (photos.length === 0 && !viewer) return null;
+  const photos = latest.photos;
+  if (photos.length === 0 && latest.remaining === 0 && !viewer) return null;
   const opened = photos.find((photo) => photo.url === open) ?? null;
 
   return (
@@ -37,17 +38,9 @@ export function GroupPhotoStrip({
         {photos.map((photo) => (
           <PhotoTile key={photo.id} photo={photo} onOpen={setOpen} compact removable={Boolean(viewer)} />
         ))}
+        {latest.remaining > 0 ? <MorePhotos count={latest.remaining} onMore={onMore} /> : null}
       </div>
-      {latest.hasMore ? (
-        <button
-          type="button"
-          onClick={onMore}
-          className="mt-3 text-sm font-medium text-pine outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-        >
-          Pokaż więcej
-        </button>
-      ) : null}
-      {opened ? <PhotoLightbox photo={opened} onClose={() => setOpen(null)} /> : null}
+      {opened ? <PhotoLightbox token={token} photo={opened} onClose={() => setOpen(null)} /> : null}
     </div>
   );
 }
@@ -129,9 +122,31 @@ export function GroupPhotoGallery({ token, groupName }: { token: string; groupNa
         </div>
       )}
       {orderError ? <p className="mt-3 text-sm text-clay">{orderError}</p> : null}
-      {opened ? <PhotoLightbox photo={opened} onClose={() => setOpen(null)} /> : null}
+      {opened ? <PhotoLightbox token={token} photo={opened} onClose={() => setOpen(null)} /> : null}
     </div>
   );
+}
+
+function MorePhotos({ count, onMore }: { count: number; onMore: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onMore}
+      aria-label={`Pokaż więcej, jeszcze ${count} ${pluralPhotos(count)}`}
+      className="group flex aspect-square w-[6.5rem] flex-col items-center justify-center gap-1 rounded-lg border border-line bg-card px-2 text-center outline-none transition-colors hover:border-pine hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+    >
+      <span className="font-serif text-[1.65rem] leading-none tracking-tight text-ink">+{count}</span>
+      <span className="text-[11px] leading-tight text-muted group-hover:text-ink">Pokaż więcej</span>
+    </button>
+  );
+}
+
+function pluralPhotos(count: number) {
+  if (count === 1) return "zdjęcie";
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "zdjęcia";
+  return "zdjęć";
 }
 
 function StorageMeter() {
@@ -278,7 +293,7 @@ function MoveButton({
       onMouseDown={(event) => event.stopPropagation()}
       onDragStart={(event) => event.preventDefault()}
       onClick={onClick}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-base leading-none text-pine outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:text-line"
+      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-base leading-none text-pine-text outline-none hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:text-line"
     >
       {children}
     </button>
@@ -354,7 +369,7 @@ function AddPhoto({ groupName, compact = false, tile = false }: { groupName: str
         disabled={pending}
         onClick={() => input.current?.click()}
         className={cn(
-          "flex items-center justify-center rounded-lg border border-dashed border-pine/30 font-medium text-pine outline-none hover:border-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50",
+          "flex items-center justify-center rounded-lg border border-dashed border-pine/30 font-medium text-pine-text outline-none hover:border-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine disabled:opacity-50",
           square ? "aspect-square w-full px-2 text-center text-xs leading-4" : "h-10 px-4 text-sm",
         )}
       >
@@ -401,9 +416,13 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const TAP_ZOOM = 2.75;
 
-function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }) {
+function PhotoLightbox({ token, photo, onClose }: { token: string; photo: Photo; onClose: () => void }) {
+  const shareLink = useMutation(api.images.share);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
+  const [shareFailed, setShareFailed] = useState(false);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [live, setLive] = useState(false);
@@ -549,9 +568,39 @@ function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }
     }
   }
 
+  async function share() {
+    setSharing(true);
+    setShareNote(null);
+    setShareFailed(false);
+    try {
+      const code = await shareLink({ token, photoId: photo.id });
+      const url = `${publicOrigin()}/z/${code}`;
+      const title = `Zdjęcie z ${formatDate(photo.takenAt)}`;
+      if (typeof navigator.share === "function") {
+        try {
+          await navigator.share({ title, url });
+          return;
+        } catch (cause) {
+          if (cause instanceof DOMException && cause.name === "AbortError") return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(url);
+        setShareNote("Link skopiowany");
+      } catch {
+        setShareNote(url);
+      }
+    } catch (cause) {
+      setShareFailed(true);
+      setShareNote(errorText(cause));
+    } finally {
+      setSharing(false);
+    }
+  }
+
   return (
     <div
-      className="fixed inset-0 z-[80] bg-ink/88"
+      className="fixed inset-0 z-[80] bg-scrim/88"
       onClick={() => {
         if (keepOpen.current) {
           keepOpen.current = false;
@@ -600,25 +649,52 @@ function PhotoLightbox({ photo, onClose }: { photo: Photo; onClose: () => void }
         style={{ background: "linear-gradient(to top, rgba(28,25,21,0.78), transparent)" }}
       >
         <div className="pointer-events-auto flex flex-col items-start gap-2" onClick={(event) => event.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => void download()}
-            disabled={downloading}
-            aria-label={downloading ? "Pobieranie zdjęcia" : "Pobierz zdjęcie"}
-            className="inline-flex h-12 items-center gap-2.5 rounded-full border border-white/12 bg-[#f7f3ea]/95 px-4 text-sm font-medium tracking-wide text-ink shadow-[0_12px_30px_rgba(0,0,0,0.32)] outline-none backdrop-blur-md transition-[background-color,transform] hover:bg-paper active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper disabled:opacity-60"
-          >
-            <DownloadIcon />
-            <span>{downloading ? "Pobieranie…" : "Pobierz"}</span>
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void download()}
+              disabled={downloading}
+              aria-label={downloading ? "Pobieranie zdjęcia" : "Pobierz zdjęcie"}
+              className="inline-flex h-12 items-center gap-2.5 rounded-full border border-white/12 bg-[#f7f3ea]/95 px-4 text-sm font-medium tracking-wide text-[#1c1915] shadow-[0_12px_30px_rgba(0,0,0,0.32)] outline-none backdrop-blur-md transition-[background-color,transform] hover:bg-[#efe8dc] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ea] disabled:opacity-60"
+            >
+              <DownloadIcon />
+              <span>{downloading ? "Pobieranie…" : "Pobierz"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void share()}
+              disabled={sharing}
+              aria-label={sharing ? "Tworzenie linku" : "Udostępnij zdjęcie"}
+              className="inline-flex h-12 items-center gap-2.5 rounded-full border border-white/25 bg-white/10 px-4 text-sm font-medium tracking-wide text-foam shadow-[0_12px_30px_rgba(0,0,0,0.32)] outline-none backdrop-blur-md transition-[background-color,transform] hover:bg-white/20 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f7f3ea] disabled:opacity-60"
+            >
+              <ShareIcon />
+              <span>{sharing ? "Link…" : "Udostępnij"}</span>
+            </button>
+          </div>
           {downloadError ? (
-            <p className="max-w-[14rem] text-xs leading-4 text-gold-soft" role="alert">
+            <p className="max-w-[16rem] text-xs leading-4 text-gold-bright" role="alert">
               {downloadError}
             </p>
           ) : null}
+          {shareNote ? (
+            <p className={cn("max-w-[16rem] text-xs leading-4 break-all", shareFailed ? "text-gold-bright" : "text-foam/80")} role={shareFailed ? "alert" : "status"}>
+              {shareNote}
+            </p>
+          ) : null}
         </div>
-        <p className="pointer-events-none pb-3.5 text-sm text-paper/75">{formatDate(photo.takenAt)}</p>
+        <p className="pointer-events-none pb-3.5 text-sm text-foam/75">{formatDate(photo.takenAt)}</p>
       </div>
     </div>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M10 3.5v8.5" strokeLinecap="round" />
+      <path d="M7 6.5 10 3.5 13 6.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.5 9.5V15a1.5 1.5 0 0 0 1.5 1.5h6A1.5 1.5 0 0 0 14.5 15V9.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 

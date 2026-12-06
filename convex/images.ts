@@ -71,7 +71,7 @@ export const latest = query({
     v.object({
       ok: v.literal(true),
       photos: v.array(photo),
-      hasMore: v.boolean(),
+      remaining: v.number(),
     }),
   ),
   handler: async (ctx, args) => {
@@ -86,7 +86,7 @@ export const latest = query({
     return {
       ok: true as const,
       photos,
-      hasMore: ranked.length > 3,
+      remaining: Math.max(0, ranked.length - photos.length),
     };
   },
 });
@@ -185,6 +185,58 @@ export const reorder = mutation({
       await ctx.db.patch("groupImages", next[index], { sortOrder: index });
     }
     return null;
+  },
+});
+
+const SHARE_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SHARE_LENGTH = 8;
+
+function shareCode() {
+  const bytes = new Uint8Array(SHARE_LENGTH);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => SHARE_ALPHABET[byte % SHARE_ALPHABET.length]).join("");
+}
+
+async function freshShareCode(ctx: MutationCtx) {
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const code = shareCode();
+    const existing = await ctx.db
+      .query("groupImages")
+      .withIndex("by_shareCode", (q) => q.eq("shareCode", code))
+      .unique();
+    if (existing === null) return code;
+  }
+  throw new ConvexError("Nie udało się utworzyć linku.");
+}
+
+export const share = mutation({
+  args: { token: v.string(), photoId: v.id("groupImages") },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const group = await groupFromToken(ctx, args.token);
+    if (group === null) throw new ConvexError("Brak dostępu do zdjęcia.");
+    const row = await ctx.db.get("groupImages", args.photoId);
+    if (row === null || row.groupId !== group._id) throw new ConvexError("Nie ma takiego zdjęcia.");
+    if (row.shareCode) return row.shareCode;
+    const code = await freshShareCode(ctx);
+    await ctx.db.patch("groupImages", row._id, { shareCode: code });
+    return code;
+  },
+});
+
+export const shared = query({
+  args: { code: v.string() },
+  returns: v.union(v.null(), v.object({ url: v.string(), takenAt: v.number() })),
+  handler: async (ctx, args) => {
+    if (!/^[a-zA-Z2-9]{8}$/.test(args.code)) return null;
+    const row = await ctx.db
+      .query("groupImages")
+      .withIndex("by_shareCode", (q) => q.eq("shareCode", args.code))
+      .unique();
+    if (row === null) return null;
+    const url = await ctx.storage.getUrl(row.imageId);
+    if (url === null) return null;
+    return { url, takenAt: row.takenAt ?? row._creationTime };
   },
 });
 
