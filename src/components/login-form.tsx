@@ -6,9 +6,7 @@ import { useRouter } from "next/navigation";
 import { useSignInWithUsernamePassword, useSignUpWithUsernamePassword } from "@convex-dev/auth/methods/username-password/react";
 import { useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
-import { Logo } from "@/components/logo";
-import { ThemeToggle } from "@/components/theme-toggle";
-import { TimerNavButton } from "@/components/timer-nav";
+import { Header } from "@/components/header";
 import { Button, Field, Loader, TextField } from "@/components/ui";
 
 export function LoginForm() {
@@ -37,30 +35,14 @@ export function LoginForm() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="flex flex-col justify-between bg-pine px-6 py-8 text-foam sm:px-10 lg:px-14 lg:py-12">
-        <Logo tone="paper" />
-        <div className="max-w-xl py-12">
-          <p className="text-xs uppercase tracking-[0.22em] text-foam/60">Testy sprawności</p>
-          <h1 className="mt-4 font-serif text-4xl leading-[1.05] tracking-tight sm:text-6xl">
-            Każdy test na osi czasu. Wyraźny obraz rozwoju.
-          </h1>
-          <p className="mt-6 max-w-md text-base leading-7 text-foam/75">
-            Goście oglądają wyniki. Zapisywać pomiary, osoby i ćwiczenia może tylko administrator.
-          </p>
-        </div>
-        <p className="text-sm text-foam/60">5 ćwiczeń · kolejne testy · jedna oś czasu</p>
-      </section>
-      <section className="relative flex items-center bg-paper px-6 py-12">
-        <div className="absolute right-6 top-6 flex items-center gap-2 sm:right-10">
-          <ThemeToggle />
-          <TimerNavButton />
-        </div>
-        <form onSubmit={onSubmit} className="mx-auto flex w-full max-w-sm flex-col gap-5">
+    <div className="min-h-screen bg-paper">
+      <Header />
+      <main className="mx-auto flex w-full max-w-sm flex-col px-4 py-10 sm:py-16">
+        <form onSubmit={onSubmit} className="flex flex-col gap-5">
           <div>
-            <h2 className="font-serif text-3xl tracking-tight">
-              {registrationOpen === undefined ? "Logowanie" : creating ? "Pierwsze konto" : "Panel administratora"}
-            </h2>
+            <h1 className="font-serif text-3xl tracking-tight">
+              {registrationOpen === undefined ? "Logowanie" : creating ? "Pierwsze konto" : "Logowanie"}
+            </h1>
             <p className="mt-2 text-sm leading-6 text-muted">
               {creating
                 ? "To konto powstaje tylko raz. Potem rejestracja jest zamknięta."
@@ -112,7 +94,7 @@ export function LoginForm() {
             Wróć do wyników
           </Link>
         </form>
-      </section>
+      </main>
     </div>
   );
 }

@@ -343,11 +343,11 @@ function ResultsEditor({ overview }: { overview: Overview }) {
               <p className="text-sm text-muted">Najpierw dodaj podopiecznych i ćwiczenia. Potem wpiszesz wyniki w tabeli.</p>
             </Panel>
           ) : (
-            <div className="overflow-x-auto rounded-3xl border-2 border-line bg-card">
+            <div className="overflow-x-auto border-y border-line bg-paper -mx-4 sm:mx-0 sm:rounded-3xl sm:border-2 sm:bg-card">
               <table className="w-full min-w-[760px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
-                    <th className="sticky left-0 bg-card px-4 py-3 font-medium">Osoba</th>
+                    <th className="sticky left-0 bg-paper px-4 py-3 font-medium sm:bg-card">Osoba</th>
                     {overview.exercises.map((exercise) => (
                       <th key={exercise.id} className="px-3 py-3 font-medium">
                         {exercise.name}
@@ -359,7 +359,7 @@ function ResultsEditor({ overview }: { overview: Overview }) {
                 <tbody>
                   {overview.athletes.map((athlete) => (
                     <tr key={athlete.id} className="border-b border-line/35 last:border-0">
-                      <th className="sticky left-0 bg-card px-4 py-2 text-left">
+                      <th className="sticky left-0 bg-paper px-4 py-2 text-left sm:bg-card">
                         <span className="block font-medium">{athlete.name}</span>
                         <span className="text-xs font-normal text-muted">{athlete.group || "Bez grupy"}</span>
                       </th>
@@ -496,12 +496,9 @@ function RosterEditor() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-      <div className="lg:hidden">
-        <Button type="button" onClick={() => setCreating(true)}>Nowa osoba</Button>
-        <Drawer open={creating} title="Nowa osoba" onClose={() => setCreating(false)}>
-          {personForm()}
-        </Drawer>
-      </div>
+      <Drawer open={creating} title="Nowa osoba" onClose={() => setCreating(false)}>
+        {personForm()}
+      </Drawer>
       <Panel className="hidden lg:block">
         <h2 className="font-serif text-2xl">Nowa osoba</h2>
         <div className="mt-4">{personForm()}</div>
@@ -512,15 +509,28 @@ function RosterEditor() {
         </Panel>
       ) : athletes.length === 0 ? (
         <Panel>
-          <p className="text-sm text-muted">Lista jest pusta. Dodaj pierwszą osobę albo wczytaj przykład w zakładce Konto.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted">Lista jest pusta. Dodaj pierwszą osobę albo wczytaj przykład w zakładce Konto.</p>
+            <Button type="button" className="lg:hidden" onClick={() => setCreating(true)}>
+              Nowa osoba
+            </Button>
+          </div>
         </Panel>
       ) : (
           <div className="flex flex-col gap-4">
             {grouped.map((section) => (
-              <section key={section.label} className="overflow-hidden rounded-2xl border-2 border-line bg-card">
-                <header className="flex items-baseline justify-between gap-3 border-b border-line/45 bg-paper/60 px-4 py-3">
-                  <h3 className="font-serif text-xl tracking-tight">{section.label}</h3>
-                  <p className="text-xs text-muted">{peopleCount(section.people.length)}</p>
+              <section
+                key={section.label}
+                className="overflow-hidden border-y border-line bg-paper -mx-4 sm:mx-0 sm:rounded-2xl sm:border-2 sm:bg-card"
+              >
+                <header className="flex items-center justify-between gap-3 border-b border-line/45 bg-paper/60 px-4 py-3 sm:bg-paper/60">
+                  <h3 className="min-w-0 font-serif text-xl tracking-tight">{section.label}</h3>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <p className="text-xs text-muted">{peopleCount(section.people.length)}</p>
+                    <Button type="button" size="sm" className="lg:hidden" onClick={() => setCreating(true)}>
+                      Nowa osoba
+                    </Button>
+                  </div>
                 </header>
                 <ul>
                   {section.people.map((athlete) => (

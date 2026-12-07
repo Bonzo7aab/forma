@@ -9,7 +9,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { api } from "@convex/_generated/api";
 import { GroupPhotoGallery, GroupPhotoStrip } from "@/components/group-photos";
 import { Header } from "@/components/header";
-import { Button, Field, Loader, TextField } from "@/components/ui";
+import { Button, Field, Loader, TextField, pickerClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, directionCopy, errorText, formatDelta, formatValue, scoreTone, sessionLabel, sessionTick, todayInput } from "@/lib/format";
 
@@ -94,9 +94,16 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
           ) : null}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <p className="text-xs uppercase tracking-[0.18em] text-gold">
-                {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia grupy" : "Widok grupy"}
-              </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <p className="text-xs uppercase tracking-[0.18em] text-gold">
+                  {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia grupy" : "Widok grupy"}
+                </p>
+                {mode === "grupa" ? (
+                  <Button type="button" variant="secondary" size="sm" className="no-print" onClick={onLeave}>
+                    Zmień grupę
+                  </Button>
+                ) : null}
+              </div>
               <h1 className="mt-2 truncate font-serif text-4xl tracking-tight sm:text-5xl">
                 {mode === "osoba" && selected ? selected.name : mode === "zdjecia" ? "Zdjęcia" : data.groupName}
               </h1>
@@ -534,7 +541,7 @@ function GroupView({
           <select
             value={sortExercise}
             onChange={(event) => setSortExercise(event.target.value)}
-            className="h-10 max-w-36 rounded-full border border-line bg-card px-3 text-sm text-ink sm:max-w-none"
+            className={cn("h-10 max-w-36 rounded-full border border-line bg-card text-sm text-ink sm:max-w-none", pickerClass)}
           >
             <option value="name">Nazwiska</option>
             {data.exercises.map((item) => (
@@ -548,11 +555,11 @@ function GroupView({
       {session?.note ? <p className="text-sm text-muted">{session.note}</p> : null}
       <div className="min-w-0">
         <h2 className="mb-3 font-serif text-2xl tracking-tight sm:sr-only">Wszyscy razem</h2>
-        <div className="overflow-x-auto overscroll-x-contain rounded-3xl border-2 border-line bg-card print:block">
+        <div className="overflow-x-auto overscroll-x-contain border-y border-line bg-paper -mx-4 sm:mx-0 sm:rounded-3xl sm:border-2 sm:bg-card print:mx-0 print:block print:rounded-3xl print:border-2 print:bg-card">
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
-              <th className="sticky left-0 bg-card px-4 py-3 font-medium">Osoba</th>
+              <th className="sticky left-0 bg-paper px-4 py-3 font-medium sm:bg-card">Osoba</th>
               {data.exercises.map((item) => (
                 <th key={item.id} className="px-4 py-3 font-medium">
                   {item.name}
@@ -564,7 +571,7 @@ function GroupView({
           <tbody>
             {rows.map((athlete) => (
               <tr key={athlete.id} className="border-b border-line/35 last:border-0">
-                <th className="sticky left-0 bg-card px-4 py-3 text-left">
+                <th className="sticky left-0 bg-paper px-4 py-3 text-left sm:bg-card">
                   <button type="button" onClick={() => onOpenAthlete(athlete.id)} className="text-left">
                     <span className="block font-medium">{athlete.name}</span>
                     <span className="text-xs font-normal text-muted">{athlete.group || "Bez grupy"}</span>
@@ -601,12 +608,12 @@ function PersonTable({
 }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   return (
-    <div className="min-w-0 overflow-x-auto overscroll-x-contain rounded-3xl border-2 border-line bg-card">
+    <div className="min-w-0 overflow-x-auto overscroll-x-contain border-y border-line bg-paper -mx-4 sm:mx-0 sm:rounded-3xl sm:border-2 sm:bg-card">
       <table className="w-full min-w-[640px] border-collapse text-sm">
         <caption className="sr-only">Wyniki wszystkich testów</caption>
         <thead>
           <tr className="border-b border-line/45 text-left text-xs uppercase tracking-[0.14em] text-muted">
-            <th className="sticky left-0 bg-card px-4 py-3 font-medium">Ćwiczenie</th>
+            <th className="sticky left-0 bg-paper px-4 py-3 font-medium sm:bg-card">Ćwiczenie</th>
             {sessions.map((session) => (
               <th key={session.id} className="px-4 py-3 font-medium">
                 {sessionLabel(session)}
@@ -633,7 +640,7 @@ function PersonTable({
         <tbody>
           {data.exercises.map((item) => (
             <tr key={item.id} className="border-b border-line/35 last:border-0">
-              <th className="sticky left-0 bg-card px-4 py-3 text-left font-medium">{item.name}</th>
+              <th className="sticky left-0 bg-paper px-4 py-3 text-left font-medium sm:bg-card">{item.name}</th>
               {sessions.map((session, index) => {
                 const value = lookup(data, athleteId, item.id, session.id);
                 const previousSession = sessions[index - 1];

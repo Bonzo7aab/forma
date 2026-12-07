@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Forma — cztery kwartały",
+    name: "Forma",
     short_name: "Forma",
     description: "Kwartalne testy sprawności. Postęp grupy, pomiar po pomiarze.",
     id: "/",

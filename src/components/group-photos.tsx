@@ -35,10 +35,26 @@ export function GroupPhotoStrip({
     <div className="mb-8">
       <div className="flex flex-wrap items-start gap-3">
         {viewer ? <AddPhoto groupName={groupName} compact /> : null}
-        {photos.map((photo) => (
-          <PhotoTile key={photo.id} photo={photo} onOpen={setOpen} compact removable={Boolean(viewer)} />
+        {photos.map((photo, index) => (
+          <PhotoTile
+            key={photo.id}
+            photo={photo}
+            onOpen={setOpen}
+            compact
+            removable={Boolean(viewer)}
+            className={index >= 2 ? "hidden sm:block" : undefined}
+          />
         ))}
-        {latest.remaining > 0 ? <MorePhotos count={latest.remaining} onMore={onMore} /> : null}
+        {mobileMore(photos.length, latest.remaining) > 0 ? (
+          <div className="w-[6.5rem] shrink-0 sm:hidden">
+            <MorePhotos count={mobileMore(photos.length, latest.remaining)} onMore={onMore} />
+          </div>
+        ) : null}
+        {latest.remaining > 0 ? (
+          <div className="hidden w-[6.5rem] shrink-0 sm:block">
+            <MorePhotos count={latest.remaining} onMore={onMore} />
+          </div>
+        ) : null}
       </div>
       {opened ? <PhotoLightbox token={token} photo={opened} onClose={() => setOpen(null)} /> : null}
     </div>
@@ -127,6 +143,10 @@ export function GroupPhotoGallery({ token, groupName }: { token: string; groupNa
   );
 }
 
+function mobileMore(shown: number, remaining: number) {
+  return remaining + Math.max(0, shown - 2);
+}
+
 function MorePhotos({ count, onMore }: { count: number; onMore: () => void }) {
   return (
     <button
@@ -193,6 +213,7 @@ function PhotoTile({
   onOpen,
   removable = false,
   compact = false,
+  className,
   draggable = false,
   dragging = false,
   dropTarget = false,
@@ -208,6 +229,7 @@ function PhotoTile({
   onOpen: (url: string) => void;
   removable?: boolean;
   compact?: boolean;
+  className?: string;
   draggable?: boolean;
   dragging?: boolean;
   dropTarget?: boolean;
@@ -223,7 +245,7 @@ function PhotoTile({
   const stamp = Number.isFinite(photo.takenAt) ? new Date(photo.takenAt).toISOString() : undefined;
   return (
     <figure
-      className={cn(compact ? "w-[6.5rem]" : "min-w-0", dragging && "opacity-40")}
+      className={cn(compact ? "w-[6.5rem]" : "min-w-0", dragging && "opacity-40", className)}
       draggable={draggable}
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";

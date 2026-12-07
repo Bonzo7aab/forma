@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -28,7 +28,6 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
   const onTraining = onTrainingPath && view !== "biblioteka" && view !== "przyklady";
   const onLibrary = onTrainingPath && view === "biblioteka";
   const onExamples = onTrainingPath && view === "przyklady";
-  const onPublic = pathname === "/";
   const session = sessionOf(viewer);
   const closeMore = useCallback(() => setMoreOpen(false), []);
 
@@ -47,6 +46,11 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
 
   useEffect(() => {
     const root = document.documentElement;
+    if (session === "out") {
+      root.classList.remove("has-mobile-nav");
+      document.body.style.paddingBottom = "";
+      return;
+    }
     const mq = window.matchMedia("(max-width: 639px)");
     const sync = () => {
       root.classList.add("has-mobile-nav");
@@ -61,7 +65,7 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
       root.classList.remove("has-mobile-nav");
       document.body.style.paddingBottom = "";
     };
-  }, []);
+  }, [session]);
 
   async function onSignOut() {
     setMoreOpen(false);
@@ -84,34 +88,51 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
         <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
           <Logo compact onClick={() => writeGroupToken(null)} />
           <div className="flex min-w-0 items-center gap-2">
-            <ThemeToggle className={cn("order-1", session === "loading" ? undefined : "max-sm:hidden")} />
-            <div className="order-2 flex">
-              <TimerNavButton />
-            </div>
-            <div className="order-3 hidden items-center gap-2 sm:flex">
-              <DesktopNav
-                session={session}
-                onAdmin={onAdmin}
-                onPanel={onPanel}
-                onTraining={onTraining}
-                onLibrary={onLibrary}
-                onExamples={onExamples}
-                onKonto={onKonto}
-                onChangeGroup={onChangeGroup}
-              />
-            </div>
-            {session === "in" ? <NavModeSwitch admin={onAdmin} onChoose={chooseMode} className="order-none sm:order-4" /> : null}
-            {session === "in" ? (
-              <div className="order-5 hidden sm:block">
-                <Button variant="secondary" onClick={() => void onSignOut()}>
-                  Wyloguj
-                </Button>
-              </div>
-            ) : null}
+            {session === "out" ? (
+              <>
+                <ThemeToggle />
+                {onChangeGroup ? (
+                  <div className="hidden sm:block">
+                    <Button onClick={onChangeGroup}>Zmień grupę</Button>
+                  </div>
+                ) : null}
+                <GuestMenu pathname={pathname} />
+              </>
+            ) : (
+              <>
+                <ThemeToggle className={cn("order-1", session === "loading" ? undefined : "max-sm:hidden")} />
+                {session === "in" ? (
+                  <div className="order-2 flex">
+                    <TimerNavButton />
+                  </div>
+                ) : null}
+                <div className="order-3 hidden items-center gap-2 sm:flex">
+                  <DesktopNav
+                    session={session}
+                    onAdmin={onAdmin}
+                    onPanel={onPanel}
+                    onTraining={onTraining}
+                    onLibrary={onLibrary}
+                    onExamples={onExamples}
+                    onKonto={onKonto}
+                    onChangeGroup={onChangeGroup}
+                  />
+                </div>
+                {session === "in" ? <NavModeSwitch admin={onAdmin} onChoose={chooseMode} className="order-none sm:order-4" /> : null}
+                {session === "in" ? (
+                  <div className="order-5 hidden sm:block">
+                    <Button variant="secondary" onClick={() => void onSignOut()}>
+                      Wyloguj
+                    </Button>
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
       </header>
 
+      {session === "out" ? null : (
       <nav
         aria-label="Nawigacja mobilna"
         className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-paper/95 backdrop-blur-md sm:hidden"
@@ -140,15 +161,10 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
               ) : null}
               <TabButton label="Więcej" active={moreOpen} open={moreOpen} icon={<MoreIcon />} onClick={() => setMoreOpen(true)} />
             </>
-          ) : (
-            <>
-              <TabLink href="/" label="Forma" active={onPublic} icon={<HomeIcon />} />
-              <TabLink href="/logowanie" label="Logowanie" active={pathname.startsWith("/logowanie")} icon={<LoginIcon />} />
-              <TabButton label="Więcej" active={moreOpen} open={moreOpen} icon={<MoreIcon />} onClick={() => setMoreOpen(true)} />
-            </>
-          )}
+          ) : null}
         </div>
       </nav>
+      )}
 
       <Drawer open={moreOpen} title="Więcej" onClose={closeMore}>
         <div className="flex flex-col gap-2">
@@ -255,10 +271,6 @@ function DesktopNav({
           Konto
         </Link>
       </>
-    ) : session === "out" ? (
-      <Link href="/logowanie" className={desktopLink(item, false)}>
-        Logowanie
-      </Link>
     ) : null;
 
   return (
@@ -390,21 +402,60 @@ function GroupIcon() {
   );
 }
 
-function HomeIcon() {
-  return (
-    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-      <path d="M3.5 9.2 10 3.8l6.5 5.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5.5 8.5V16h9V8.5" strokeLinejoin="round" />
-    </svg>
-  );
-}
+function GuestMenu({ pathname }: { pathname: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const onLogin = pathname.startsWith("/logowanie");
 
-function LoginIcon() {
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
-      <circle cx="10" cy="7" r="2.75" />
-      <path d="M4.5 16.2c1.2-2.6 3-3.9 5.5-3.9s4.3 1.3 5.5 3.9" strokeLinecap="round" />
-    </svg>
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-label="Menu"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((value) => !value)}
+        className="grid size-10 place-items-center rounded-full text-ink outline-none transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+      >
+        <MoreIcon />
+      </button>
+      {open ? (
+        <div role="menu" className="absolute right-0 top-full z-50 mt-2 min-w-40 rounded-2xl border border-line bg-card p-1.5 shadow-[0_8px_30px_rgba(28,25,21,0.12)]">
+          <Link
+            href="/logowanie"
+            role="menuitem"
+            aria-current={onLogin ? "page" : undefined}
+            onClick={() => setOpen(false)}
+            className={cn(
+              "flex h-10 items-center rounded-xl px-3 text-sm font-medium outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+              onLogin ? "bg-pine text-foam" : "text-ink hover:bg-gold-soft",
+            )}
+          >
+            Logowanie
+          </Link>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

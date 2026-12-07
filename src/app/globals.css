@@ -21,6 +21,7 @@
   --gold-soft: #f4ead6;
   --glow: #efe4cc;
   --selection: #d7ebdf;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%231c1915' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8.2 10 12.2 14 8.2'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -40,6 +41,7 @@
   --gold-soft: #2c261c;
   --glow: #2a2418;
   --selection: #234237;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23f3efe6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8.2 10 12.2 14 8.2'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 

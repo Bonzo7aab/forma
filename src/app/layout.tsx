@@ -19,7 +19,7 @@ const description = "Kwartalne testy sprawności. Postęp grupy, pomiar po pomia
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin()),
   title: {
-    default: "Forma — cztery kwartały",
+    default: "Forma",
     template: "%s · Forma",
   },
   description,

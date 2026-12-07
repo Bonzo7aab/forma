@@ -60,64 +60,58 @@ function GroupGate({ onUnlock }: { onUnlock: (token: string) => void }) {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen bg-paper">
       <Header />
       <main>
-        <section className="relative overflow-hidden">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-[34rem] bg-[radial-gradient(ellipse_at_top_left,var(--moss)_0%,transparent_58%),radial-gradient(ellipse_at_top_right,var(--gold-soft)_0%,transparent_46%)]"
-          />
-          <div className="relative mx-auto flex w-full max-w-5xl flex-col px-4 pb-20 pt-16 sm:px-6 sm:pt-24 lg:pb-28">
-            <p className="text-xs uppercase tracking-[0.22em] text-gold">Cztery kwartały</p>
-            <h1 className="mt-5 max-w-xl font-serif text-5xl leading-[1.05] tracking-tight sm:text-6xl">
+        <section className="bg-pine text-foam dark:bg-pine-deep">
+          <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 sm:py-12 lg:py-16">
+            <h1 className="max-w-xl font-serif text-4xl leading-[1.08] tracking-tight sm:text-6xl">
               Wybierz grupę
             </h1>
-            <p className="mt-5 max-w-md text-base leading-7 text-muted">
+            <p className="mt-3 max-w-md text-base leading-7 text-foam/80 sm:mt-4">
               {admin
                 ? "Wybierz grupę, żeby otworzyć jej statystyki."
                 : "Statystyki otwierają się po haśle grupy. Widać wtedy tylko osoby z tej grupy."}
             </p>
-
-            <div className="mt-14">
-              {groups === undefined ? (
-                <Loader label="Ładowanie grup" />
-              ) : groups.length === 0 ? (
-                <Panel>
-                  <p className="text-sm text-muted">Administrator nie dodał jeszcze żadnej grupy.</p>
-                </Panel>
-              ) : (
-                <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {groups.map((group) => (
-                    <GroupCard
-                      key={group.name}
-                      name={group.name}
-                      hasPassword={group.hasPassword}
-                      direct={admin}
-                      open={!admin && selected === group.name}
-                      enterDelay={replacing && selected === group.name ? 130 : 16}
-                      password={password}
-                      error={selected === group.name ? error : null}
-                      pending={pending && selected === group.name}
-                      onSelect={() => {
-                        if (viewer === undefined) return;
-                        if (admin) {
-                          void enter(group.name);
-                          return;
-                        }
-                        setReplacing(selected !== null && selected !== group.name);
-                        setSelected(selected === group.name ? null : group.name);
-                        setPassword("");
-                        setError(null);
-                      }}
-                      onPassword={setPassword}
-                      onSubmit={onSubmit}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
+        </section>
+        <section className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-6 sm:py-10">
+          {groups === undefined ? (
+            <Loader label="Ładowanie grup" />
+          ) : groups.length === 0 ? (
+            <Panel>
+              <p className="text-sm text-muted">Administrator nie dodał jeszcze żadnej grupy.</p>
+            </Panel>
+          ) : (
+            <div className="grid items-start gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
+              {groups.map((group) => (
+                <GroupCard
+                  key={group.name}
+                  name={group.name}
+                  hasPassword={group.hasPassword}
+                  direct={admin}
+                  open={!admin && selected === group.name}
+                  enterDelay={replacing && selected === group.name ? 130 : 16}
+                  password={password}
+                  error={selected === group.name ? error : null}
+                  pending={pending && selected === group.name}
+                  onSelect={() => {
+                    if (viewer === undefined) return;
+                    if (admin) {
+                      void enter(group.name);
+                      return;
+                    }
+                    setReplacing(selected !== null && selected !== group.name);
+                    setSelected(selected === group.name ? null : group.name);
+                    setPassword("");
+                    setError(null);
+                  }}
+                  onPassword={setPassword}
+                  onSubmit={onSubmit}
+                />
+              ))}
+            </div>
+          )}
         </section>
       </main>
     </div>
@@ -171,8 +165,8 @@ function GroupCard({
   return (
     <div
       className={cn(
-        "rounded-3xl border transition-[background-color,border-color,color] duration-200 ease-out motion-reduce:transition-none",
-        open ? "border-pine bg-pine text-foam" : "border-line bg-card/90 hover:border-pine/40",
+        "rounded-2xl border transition-[background-color,border-color,color] duration-200 ease-out motion-reduce:transition-none sm:rounded-3xl",
+        open ? "border-pine bg-pine text-foam" : "border-line bg-card hover:border-pine/50",
       )}
     >
       <button
@@ -180,21 +174,26 @@ function GroupCard({
         aria-expanded={direct ? undefined : open}
         aria-busy={direct && pending}
         onClick={onSelect}
-        className="w-full rounded-3xl px-5 py-6 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold"
+        className="flex w-full items-center gap-3 rounded-2xl py-4 pr-6 pl-4 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gold sm:rounded-3xl sm:py-6 sm:pr-8 sm:pl-5"
       >
-        <span className="block font-serif text-3xl tracking-tight">{name}</span>
-        {direct && pending ? <span className="mt-2 block text-sm font-sans text-muted">Otwieranie…</span> : null}
-        {direct && error ? (
-          <span role="alert" className="mt-2 block text-sm font-sans text-clay">
-            {error}
-          </span>
-        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className="block font-serif text-2xl tracking-tight sm:text-3xl">{name}</span>
+          {direct && pending ? <span className="mt-1 block text-sm font-sans text-muted">Otwieranie…</span> : null}
+          {direct && error ? (
+            <span role="alert" className="mt-1 block text-sm font-sans text-clay">
+              {error}
+            </span>
+          ) : null}
+        </span>
+        {direct && pending ? null : (
+          <Chevron className={cn("size-5 shrink-0 transition-transform duration-200", open ? "rotate-90 text-foam/80" : "text-gold")} />
+        )}
       </button>
       <div className="group-panel" data-open={shown ? "true" : "false"} inert={shown ? undefined : true}>
         <div className="min-h-0 overflow-hidden">
           {present ? (
             hasPassword ? (
-              <form onSubmit={onSubmit} className="group-panel-body flex flex-col gap-3 px-5 pb-5">
+              <form onSubmit={onSubmit} className="group-panel-body flex flex-col gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
                 <label className="text-xs font-medium uppercase tracking-[0.16em] text-foam/70">
                   Hasło
                   <input
@@ -225,7 +224,7 @@ function GroupCard({
                 </button>
               </form>
             ) : (
-              <p className="group-panel-body px-5 pb-5 text-sm leading-6 text-foam/80">
+              <p className="group-panel-body px-4 pb-4 text-sm leading-6 text-foam/80 sm:px-5 sm:pb-5">
                 Administrator nie ustawił jeszcze hasła tej grupy.
               </p>
             )
@@ -233,5 +232,13 @@ function GroupCard({
         </div>
       </div>
     </div>
+  );
+}
+
+function Chevron({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" className={className} fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
+      <path d="M7.5 4.5 13 10l-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

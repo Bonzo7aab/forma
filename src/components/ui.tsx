@@ -60,11 +60,15 @@ export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   );
 }
 
+export const pickerClass =
+  "appearance-none bg-no-repeat pr-9 pl-3 [background-image:var(--select-chevron)] [background-position:right_0.9rem_center] [background-size:0.85rem]";
+
 export function SelectField({ className, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
       className={cn(
-        "h-11 w-full rounded-xl border border-line bg-card px-3 text-sm text-ink outline-none focus:border-pine",
+        "h-11 w-full rounded-xl border border-line bg-card text-sm text-ink outline-none focus:border-pine",
+        pickerClass,
         className,
       )}
       {...props}
