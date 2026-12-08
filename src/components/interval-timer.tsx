@@ -45,7 +45,7 @@ const formatChoices = [
   ...timerFormats,
 ];
 
-type Status = "setup" | "running" | "paused" | "done";
+type Status = "setup" | "ready" | "running" | "paused" | "done";
 type Cue = "prepare" | "work" | "rest" | "tick" | "done";
 type ToneName = "setup" | "prepare" | "work" | "rest" | "done" | "paused";
 
@@ -88,7 +88,7 @@ function clockNow() {
 
 function phaseElapsed(run: Run, nowMs: number) {
   if (run.status === "running") return Math.max(0, run.offsetMs + (nowMs - run.anchor));
-  if (run.status === "paused") return Math.max(0, run.offsetMs);
+  if (run.status === "paused" || run.status === "ready") return Math.max(0, run.offsetMs);
   return 0;
 }
 
@@ -228,7 +228,11 @@ function TimerScreen({
   onSave: (value: SaveValue) => Promise<void>;
 }) {
   const memory = standalone ? readFreeTimer() : null;
-  const initial = effectiveTiming(format, { workSec: savedWork, restSec: savedRest, prepareSec: savedPrepare });
+  const initial = effectiveTiming(format ?? memory?.format, {
+    workSec: savedWork,
+    restSec: savedRest,
+    prepareSec: savedPrepare ?? (memory?.format === "Timer" ? memory.prepareSec : undefined),
+  });
   const initialPlan = fromPlan(format === "Własny" ? (sanitizePlan(savedPlan) ?? defaultPlan()) : (memory?.plan ?? defaultPlan()));
   const initialTimer = format === "Timer" ? timerSeconds(savedWork) : (memory?.timerSec ?? timerSeconds(undefined));
   const [activeFormat, setActiveFormat] = useState(format ?? memory?.format);
@@ -272,7 +276,7 @@ function TimerScreen({
   const closeRef = useRef(onClose);
   closeRef.current = () => {
     if (standalone && (activeFormat === "Timer" || activeFormat === "Własny")) {
-      writeFreeTimer({ format: activeFormat, timerSec, plan: toPlan(plan) });
+      writeFreeTimer({ format: activeFormat, timerSec, prepareSec, plan: toPlan(plan) });
     }
     onClose();
   };
@@ -294,7 +298,7 @@ function TimerScreen({
     if (run.current.status === "running") {
       run.current.offsetMs += nowMs - run.current.anchor;
       run.current.status = "paused";
-    } else if (run.current.status === "paused") {
+    } else if (run.current.status === "paused" || run.current.status === "ready") {
       run.current.anchor = nowMs;
       run.current.status = "running";
     }
@@ -303,7 +307,8 @@ function TimerScreen({
 
   function skip() {
     const current = programRef.current;
-    if (!current || (run.current.status !== "running" && run.current.status !== "paused")) return;
+    if (!current || (run.current.status !== "running" && run.current.status !== "paused" && run.current.status !== "ready")) return;
+    const armed = run.current.status === "ready";
     const currentPhase = current.phases[run.current.phaseIndex];
     if (!currentPhase) return;
     const nowMs = clockNow();
@@ -311,13 +316,13 @@ function TimerScreen({
     run.current.totalMs += currentPhase.open ? spent : Math.min(spent, currentPhase.durationMs);
     if (run.current.phaseIndex + 1 >= current.phases.length) {
       run.current.status = "done";
-      cueClock(run.current, current, nowMs, cues.current, beeperRef.current);
+      if (!armed) cueClock(run.current, current, nowMs, cues.current, beeperRef.current);
     } else {
       run.current.phaseIndex += 1;
       run.current.offsetMs = 0;
       run.current.anchor = nowMs;
       cues.current.phaseId = "";
-      cueClock(run.current, current, nowMs, cues.current, beeperRef.current);
+      if (!armed) cueClock(run.current, current, nowMs, cues.current, beeperRef.current);
     }
     show(nowMs);
   }
@@ -362,7 +367,7 @@ function TimerScreen({
     const steps = toPlan(plan);
     const built =
       activeFormat === "Timer"
-        ? buildTimerProgram(timerSec)
+        ? buildTimerProgram(timerSec, prepareSec)
         : activeFormat === "Własny"
           ? buildCustomProgram(steps, exercises)
           : buildProgram({ format: activeFormat, sets: String(count), timing, exercises });
@@ -374,7 +379,14 @@ function TimerScreen({
     setError(null);
     try {
       if (activeFormat === "Timer") {
-        await onSave({ sets, format: "Timer", workSec: built.timing.workSec, restSec: null, prepareSec: null, plan: null });
+        await onSave({
+          sets,
+          format: "Timer",
+          workSec: built.timing.workSec,
+          restSec: null,
+          prepareSec: timingOverrides("Timer", built.timing).prepareSec,
+          plan: null,
+        });
       } else if (activeFormat === "Własny") {
         await onSave({ sets, format: "Własny", workSec: null, restSec: null, prepareSec: null, plan: steps });
       } else {
@@ -396,12 +408,12 @@ function TimerScreen({
       setPrepareSec(built.timing.prepareSec);
     }
     if (standalone && (activeFormat === "Timer" || activeFormat === "Własny")) {
-      writeFreeTimer({ format: activeFormat, timerSec, plan: steps });
+      writeFreeTimer({ format: activeFormat, timerSec, prepareSec, plan: steps });
     }
     setSaving(false);
     const nowMs = clockNow();
     programRef.current = built;
-    run.current = { status: "running", phaseIndex: 0, offsetMs: 0, anchor: nowMs, totalMs: 0 };
+    run.current = { status: "ready", phaseIndex: 0, offsetMs: 0, anchor: nowMs, totalMs: 0 };
     cues.current = { phaseId: "", warned: new Set(), done: false, lastFrame: nowMs };
     setProgram(built);
     setLaps(0);
@@ -573,7 +585,15 @@ function TimerScreen({
           mode === "custom" ? (
             <PlanEditor steps={plan} muted={tone.muted} error={error ?? customIssue} exercises={exercises} onChange={setPlan} />
           ) : mode === "timer" ? (
-            <TimerSetup seconds={timerSec} muted={tone.muted} error={error} exercises={exercises} onChange={setTimerSec} />
+            <TimerSetup
+              seconds={timerSec}
+              prepareSec={prepareSec}
+              muted={tone.muted}
+              error={error}
+              exercises={exercises}
+              onChange={setTimerSec}
+              onPrepare={setPrepareSec}
+            />
           ) : (
             <Setup
               format={activeFormat}
@@ -734,7 +754,7 @@ function TimerScreen({
             </button>
           ) : (
             <div className="flex flex-col items-center gap-3">
-              <TransportButton paused={status === "paused"} onClick={toggle} />
+              <TransportButton mode={status === "ready" ? "start" : status === "paused" ? "resume" : "pause"} onClick={toggle} />
               <button
                 type="button"
                 onClick={reset}
@@ -800,6 +820,7 @@ function Setup({
             min={workMin}
             max={3599}
             step={5}
+            precise
             display={setupValueLabel("work", workSec, format)}
             onChange={onWork}
           />
@@ -811,6 +832,7 @@ function Setup({
             min={0}
             max={restMax}
             step={5}
+            precise
             display={setupValueLabel("rest", restSec, format)}
             onChange={onRest}
           />
@@ -821,6 +843,7 @@ function Setup({
           min={0}
           max={120}
           step={1}
+          precise
           display={setupValueLabel("prepare", prepareSec, format)}
           onChange={onPrepare}
         />
@@ -854,25 +877,40 @@ function Setup({
 
 function TimerSetup({
   seconds,
+  prepareSec,
   muted,
   error,
   exercises,
   onChange,
+  onPrepare,
 }: {
   seconds: number;
+  prepareSec: number;
   muted: string;
   error: string | null;
   exercises: string[];
   onChange: (value: number) => void;
+  onPrepare: (value: number) => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pt-4">
       <p className="text-sm" style={{ color: muted }}>
         Odliczanie {clockLabel(seconds)}
+        {prepareSec > 0 ? ` · ${prepareSec}s gotowi` : ""}
       </p>
       <ExerciseNames exercises={exercises} muted={muted} />
-      <div className="mt-4">
-        <Stepper label="Czas" value={seconds} min={1} max={3599} step={5} display={clockLabel(seconds)} onChange={onChange} />
+      <div className="mt-4 flex flex-col gap-2">
+        <Stepper label="Czas" value={seconds} min={1} max={3599} step={5} precise display={clockLabel(seconds)} onChange={onChange} />
+        <Stepper
+          label="Przygotowanie"
+          value={prepareSec}
+          min={0}
+          max={120}
+          step={1}
+          precise
+          display={setupValueLabel("prepare", prepareSec)}
+          onChange={onPrepare}
+        />
       </div>
       {error ? <p className="mt-3 text-sm text-gold-bright">{error}</p> : null}
     </div>
@@ -981,7 +1019,19 @@ function StepRow({
         >
           −
         </StepButton>
-        <span className="w-[5.75rem] text-center text-lg font-semibold tabular-nums">{draftDisplay(step)}</span>
+        {step.kind === "repeat" ? (
+          <span className="w-[5.75rem] text-center text-lg font-semibold tabular-nums">{draftDisplay(step)}</span>
+        ) : (
+          <DurationReadout
+            label={label}
+            seconds={step.sec}
+            min={min}
+            max={max}
+            display={draftDisplay(step)}
+            className="w-[5.75rem] text-lg"
+            onChange={(next) => onChange({ ...step, sec: next })}
+          />
+        )}
         <StepButton
           label={`Więcej: ${label}`}
           disabled={value >= max}
@@ -1322,6 +1372,7 @@ function Stepper({
   max,
   step,
   display,
+  precise = false,
   onChange,
 }: {
   label: string;
@@ -1330,8 +1381,10 @@ function Stepper({
   max: number;
   step: number;
   display: string;
+  precise?: boolean;
   onChange: (value: number) => void;
 }) {
+  const width = display.length > 5 ? "w-[5.25rem] text-sm" : "w-14 text-base";
   return (
     <div className="flex items-center gap-2.5 rounded-2xl bg-white/10 px-3 py-2.5">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/10">
@@ -1342,13 +1395,201 @@ function Stepper({
         <StepButton compact label={`Mniej: ${label}`} disabled={value <= min} onClick={() => onChange(clamp(value - step, min, max))}>
           −
         </StepButton>
-        <span className={cn("text-center font-semibold tabular-nums", display.length > 5 ? "w-[5.25rem] text-sm" : "w-14 text-base")}>{display}</span>
+        {precise ? (
+          <DurationReadout label={label} seconds={value} min={min} max={max} display={display} className={width} onChange={onChange} />
+        ) : (
+          <span className={cn("text-center font-semibold tabular-nums", width)}>{display}</span>
+        )}
         <StepButton compact label={`Więcej: ${label}`} disabled={value >= max} onClick={() => onChange(clamp(value + step, min, max))}>
           +
         </StepButton>
       </div>
     </div>
   );
+}
+
+function DurationReadout({
+  label,
+  seconds,
+  min,
+  max,
+  display,
+  className,
+  onChange,
+}: {
+  label: string;
+  seconds: number;
+  min: number;
+  max: number;
+  display: string;
+  className?: string;
+  onChange: (value: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onDoubleClick={() => setOpen(true)}
+        aria-label={`${label}: ${display}. Kliknij dwukrotnie, żeby wpisać czas.`}
+        className={cn(
+          "rounded-lg text-center font-semibold tabular-nums outline-none select-none hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-bright",
+          className,
+        )}
+      >
+        {display}
+      </button>
+      {open ? (
+        <DurationPicker
+          label={label}
+          seconds={seconds}
+          min={min}
+          max={max}
+          onClose={() => setOpen(false)}
+          onCommit={(next) => {
+            onChange(next);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function DurationPicker({
+  label,
+  seconds,
+  min,
+  max,
+  onClose,
+  onCommit,
+}: {
+  label: string;
+  seconds: number;
+  min: number;
+  max: number;
+  onClose: () => void;
+  onCommit: (value: number) => void;
+}) {
+  const [minutes, setMinutes] = useState(String(Math.floor(seconds / 60)));
+  const [secs, setSecs] = useState(String(seconds % 60));
+  const [invalid, setInvalid] = useState(false);
+  const minuteRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    minuteRef.current?.focus();
+    minuteRef.current?.select();
+  }, []);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+        return;
+      }
+      if (event.key !== " ") return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.tagName === "BUTTON" || target?.tagName === "INPUT") return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  function commit() {
+    const minuteValue = readDigits(minutes);
+    const secondValue = readDigits(secs);
+    if (minuteValue === null || secondValue === null) {
+      setInvalid(true);
+      return;
+    }
+    onCommit(clamp(minuteValue * 60 + secondValue, min, max));
+  }
+
+  const preview = readDigits(minutes);
+  const previewSeconds = readDigits(secs);
+  const previewTotal = preview !== null && previewSeconds !== null ? clamp(preview * 60 + previewSeconds, min, max) : null;
+
+  return (
+    <div className="fixed inset-0 z-[80] grid place-items-center bg-black/45 px-5" onClick={onClose}>
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Ustaw czas: ${label}`}
+        className="w-full max-w-xs rounded-3xl bg-[#fffdf8] p-4 text-[#1c1915] shadow-[0_20px_50px_rgba(0,0,0,0.35)]"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          commit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
+      >
+        <p className="text-sm font-semibold">{label}</p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <label className="block">
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#6f675c]">Minuty</span>
+            <input
+              ref={minuteRef}
+              inputMode="numeric"
+              value={minutes}
+              onChange={(event) => {
+                setMinutes(event.target.value);
+                setInvalid(false);
+              }}
+              onFocus={(event) => event.currentTarget.select()}
+              className="mt-1 h-14 w-full rounded-2xl border border-[#e4dccf] bg-white text-center text-3xl font-semibold tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e4d3a]"
+            />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#6f675c]">Sekundy</span>
+            <input
+              inputMode="numeric"
+              value={secs}
+              onChange={(event) => {
+                setSecs(event.target.value);
+                setInvalid(false);
+              }}
+              onFocus={(event) => event.currentTarget.select()}
+              className="mt-1 h-14 w-full rounded-2xl border border-[#e4dccf] bg-white text-center text-3xl font-semibold tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e4d3a]"
+            />
+          </label>
+        </div>
+        <p className="mt-2 h-5 text-center text-sm text-[#6f675c]">
+          {invalid ? "Wpisz liczby." : previewTotal !== null ? clockLabel(previewTotal) : ""}
+        </p>
+        <div className="mt-2 flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 flex-1 rounded-full text-sm font-semibold text-[#1c1915] outline-none hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e4d3a]"
+          >
+            Anuluj
+          </button>
+          <button
+            type="submit"
+            className="h-11 flex-1 rounded-full bg-[#e4c98a] text-sm font-semibold text-[#14352a] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1e4d3a]"
+          >
+            Ustaw
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function readDigits(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  if (!/^\d{1,4}$/.test(trimmed)) return null;
+  return Number(trimmed);
 }
 
 function SetupGlyph({ label }: { label: string }) {
@@ -1565,26 +1806,29 @@ function upcomingExerciseName(
   return undefined;
 }
 
-function TransportButton({ paused, onClick }: { paused: boolean; onClick: () => void }) {
+function TransportButton({ mode, onClick }: { mode: "start" | "resume" | "pause"; onClick: () => void }) {
+  const waiting = mode !== "pause";
+  const label = mode === "start" ? "Start" : mode === "resume" ? "Wznów" : "Pauza";
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={paused}
+      aria-pressed={mode === "pause"}
+      aria-label={label}
       className={cn(
         "timer-transport relative grid h-36 w-36 place-items-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current active:scale-[0.97]",
-        paused && "timer-resume-pulse",
+        waiting && "timer-resume-pulse",
       )}
       style={
-        paused
+        waiting
           ? { background: "#e4c98a", color: "#14352a", boxShadow: "0 12px 28px rgba(20, 53, 42, 0.18), inset 0 1px 0 rgba(255, 253, 248, 0.55)" }
           : { background: "#c44832", color: "#fffdf8", boxShadow: "0 12px 28px rgba(20, 53, 42, 0.24), inset 0 1px 0 rgba(255, 253, 248, 0.28)" }
       }
     >
       <span className="pointer-events-none absolute inset-[7px] rounded-full border border-current/25" />
-      <span key={paused ? "resume" : "pause"} className="timer-transport-mark flex flex-col items-center gap-1.5">
-        {paused ? <PlayIcon /> : <PauseIcon />}
-        <span className="text-[0.95rem] font-semibold tracking-[0.06em]">{paused ? "Wznów" : "Pauza"}</span>
+      <span key={mode} className="timer-transport-mark flex flex-col items-center gap-1.5">
+        {waiting ? <PlayIcon /> : <PauseIcon />}
+        <span className="text-[0.95rem] font-semibold tracking-[0.06em]">{label}</span>
       </span>
     </button>
   );
@@ -1656,7 +1900,9 @@ function CloseIcon() {
 function clockFace(status: Status, phase: Phase | undefined, remaining: number, elapsed: number, totalMs: number) {
   if (status === "done") return { text: formatCountUp(totalMs), tenths: null as string | null, second: 0 };
   if (!phase || phase.open || phase.countUp) return { text: formatCountUp(elapsed), tenths: null, second: Math.floor(elapsed / 1000) };
-  return formatCountdown(remaining);
+  const face = formatCountdown(remaining);
+  if (status === "ready") return { text: face.text, tenths: null, second: face.second };
+  return face;
 }
 
 function roundsLabel(count: number) {
@@ -1709,21 +1955,27 @@ function readSound() {
   }
 }
 
-function readFreeTimer(): { format: "Timer" | "Własny"; timerSec: number; plan: PlanStep[] } | null {
+function readFreeTimer(): { format: "Timer" | "Własny"; timerSec: number; prepareSec?: number; plan: PlanStep[] } | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(freeKey);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { format?: unknown; timerSec?: unknown; plan?: unknown };
+    const parsed = JSON.parse(raw) as { format?: unknown; timerSec?: unknown; prepareSec?: unknown; plan?: unknown };
     if (parsed.format !== "Timer" && parsed.format !== "Własny") return null;
     const plan = sanitizePlan(parsed.plan) ?? defaultPlan();
-    return { format: parsed.format, timerSec: timerSeconds(typeof parsed.timerSec === "number" ? parsed.timerSec : undefined), plan };
+    const prepareSec = typeof parsed.prepareSec === "number" ? parsed.prepareSec : undefined;
+    return {
+      format: parsed.format,
+      timerSec: timerSeconds(typeof parsed.timerSec === "number" ? parsed.timerSec : undefined),
+      ...(prepareSec !== undefined ? { prepareSec } : {}),
+      plan,
+    };
   } catch {
     return null;
   }
 }
 
-function writeFreeTimer(value: { format: "Timer" | "Własny"; timerSec: number; plan: PlanStep[] }) {
+function writeFreeTimer(value: { format: "Timer" | "Własny"; timerSec: number; prepareSec: number; plan: PlanStep[] }) {
   try {
     window.localStorage.setItem(freeKey, JSON.stringify(value));
   } catch {

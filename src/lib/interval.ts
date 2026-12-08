@@ -87,7 +87,7 @@ export function defaultTiming(format?: string): Timing {
     case "Chipper":
       return { workSec: 0, restSec: 0, prepareSec: 10 };
     case "Timer":
-      return { workSec: 300, restSec: 0, prepareSec: 0 };
+      return { workSec: 300, restSec: 0, prepareSec: 5 };
     default:
       return { workSec: 0, restSec: 90, prepareSec: 5 };
   }
@@ -155,7 +155,11 @@ export function describeSetup(format: string | undefined, timing: Timing, count:
 }
 
 export function timingDetail(format: string | undefined, saved: Partial<Timing> | undefined, presetDetail: string) {
-  if (format === "Timer") return clockLabel(timerSeconds(saved?.workSec));
+  if (format === "Timer") {
+    const prepare = finiteSec(saved?.prepareSec, defaultTiming("Timer").prepareSec, 120);
+    const clock = clockLabel(timerSeconds(saved?.workSec));
+    return prepare > 0 ? `${clock} · ${prepare}s gotowi` : clock;
+  }
   const defaults = defaultTiming(format);
   const timing = effectiveTiming(format, saved);
   const custom = timing.workSec !== defaults.workSec || timing.restSec !== defaults.restSec;
@@ -216,7 +220,7 @@ export function formatDescription(format?: string) {
     case "Chipper":
       return "Jedna runda od góry listy. Kończysz ćwiczenie i przechodzisz do następnego.";
     case "Timer":
-      return "Proste odliczanie. Ustaw czas i startuj — licznik schodzi do zera.";
+      return "Proste odliczanie. Najpierw krótkie przygotowanie, potem licznik schodzi do zera.";
     case "Własny":
       return "Ułóż własną sekwencję: praca, przerwa, stoper, minutnik i powtórzenia, także jedno w drugim.";
     default:
@@ -443,23 +447,34 @@ export function describePlan(steps: PlanStep[]) {
   return steps.map(describeStep).filter(Boolean).join(" · ");
 }
 
-export function buildTimerProgram(seconds: number): Program {
+export function buildTimerProgram(seconds: number, prepareSec = 0): Program {
   const duration = timerSeconds(seconds);
+  const prepare = finiteSec(prepareSec, 0, 120);
+  const phases: Phase[] = [];
+  if (prepare > 0) {
+    phases.push({
+      id: "prepare",
+      kind: "prepare",
+      durationMs: prepare * 1000,
+      open: false,
+      round: 1,
+      totalRounds: 1,
+    });
+  }
+  phases.push({
+    id: "timer",
+    kind: "work",
+    durationMs: duration * 1000,
+    open: false,
+    round: 1,
+    totalRounds: 1,
+    label: "Timer",
+  });
   return {
-    phases: [
-      {
-        id: "timer",
-        kind: "work",
-        durationMs: duration * 1000,
-        open: false,
-        round: 1,
-        totalRounds: 1,
-        label: "Timer",
-      },
-    ],
+    phases,
     mode: "timer",
     count: 1,
-    timing: { workSec: duration, restSec: 0, prepareSec: 0 },
+    timing: { workSec: duration, restSec: 0, prepareSec: prepare },
   };
 }
 
