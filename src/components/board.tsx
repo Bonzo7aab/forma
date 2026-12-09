@@ -94,16 +94,9 @@ function BoardView({ data, token, onLeave }: { data: GroupBoard; token: string; 
           ) : null}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <p className="text-xs uppercase tracking-[0.18em] text-gold">
-                  {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia grupy" : "Widok grupy"}
-                </p>
-                {mode === "grupa" ? (
-                  <Button type="button" variant="secondary" size="sm" className="no-print" onClick={onLeave}>
-                    Zmień grupę
-                  </Button>
-                ) : null}
-              </div>
+              <p className="text-xs uppercase tracking-[0.18em] text-gold">
+                {mode === "osoba" ? "Przebieg osoby" : mode === "zdjecia" ? "Zdjęcia grupy" : "Widok grupy"}
+              </p>
               <h1 className="mt-2 truncate font-serif text-4xl tracking-tight sm:text-5xl">
                 {mode === "osoba" && selected ? selected.name : mode === "zdjecia" ? "Zdjęcia" : data.groupName}
               </h1>

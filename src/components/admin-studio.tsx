@@ -600,11 +600,14 @@ function RosterEditor() {
 function GroupsEditor() {
   const groups = useQuery(api.groups.listManage);
   const createGroup = useMutation(api.groups.create);
+  const renameGroup = useMutation(api.groups.rename);
+  const removeGroup = useMutation(api.groups.remove);
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
@@ -615,6 +618,8 @@ function GroupsEditor() {
       await createGroup({ name: nextName });
       setName("");
       setCreating(false);
+      setStatus(`Dodano grupę ${nextName}.`);
+      setError(null);
     } catch (cause) {
       setCreateError(errorText(cause));
     }
@@ -646,7 +651,7 @@ function GroupsEditor() {
         <div className="mt-4">{groupForm()}</div>
       </Panel>
       <Panel>
-        <h2 className="font-serif text-2xl">Hasła grup</h2>
+        <h2 className="font-serif text-2xl">Grupy</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
           Każda grupa ma własne hasło. Po jego wpisaniu widać tylko osoby z tej grupy. Starego hasła nie da się odczytać.
         </p>
@@ -658,14 +663,80 @@ function GroupsEditor() {
           <ul className="mt-4 flex flex-col gap-3">
             {groups.map((group) => (
               <li key={group.name} className="rounded-2xl border border-line px-4 py-3">
-                <GroupPasswordForm
-                  name={group.name}
-                  hasPassword={group.hasPassword}
-                  pending={pending === group.name}
-                  onPending={setPending}
-                  onStatus={setStatus}
-                  onError={setError}
-                />
+                {editing === group.name ? (
+                  <form
+                    className="grid gap-3 sm:grid-cols-[1fr_auto]"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = new FormData(event.currentTarget);
+                      const nextName = String(form.get("name") ?? "");
+                      setPending(group.name);
+                      setStatus(null);
+                      setError(null);
+                      try {
+                        await renameGroup({ name: group.name, nextName });
+                        setEditing(null);
+                        setStatus(nextName === group.name ? null : `Zmieniono nazwę grupy na ${nextName}.`);
+                      } catch (cause) {
+                        setError(errorText(cause));
+                      } finally {
+                        setPending(null);
+                      }
+                    }}
+                  >
+                    <TextField name="name" defaultValue={group.name} required maxLength={40} aria-label="Nowa nazwa grupy" />
+                    <div className="flex gap-2">
+                      <Button type="submit" disabled={pending === group.name}>
+                        {pending === group.name ? "Zapisywanie…" : "Zapisz"}
+                      </Button>
+                      <Button type="button" variant="ghost" onClick={() => setEditing(null)}>
+                        Anuluj
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{group.name}</p>
+                        <p className="text-sm text-muted">{group.hasPassword ? "Hasło ustawione" : "Brak hasła"}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-0.5">
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(group.name)}>
+                          Edytuj
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={pending === group.name}
+                          onClick={async () => {
+                            if (!window.confirm(`Usunąć grupę ${group.name}?`)) return;
+                            setPending(group.name);
+                            setStatus(null);
+                            setError(null);
+                            try {
+                              await removeGroup({ name: group.name });
+                              setStatus(`Usunięto grupę ${group.name}.`);
+                            } catch (cause) {
+                              setError(errorText(cause));
+                            } finally {
+                              setPending(null);
+                            }
+                          }}
+                        >
+                          Usuń
+                        </Button>
+                      </div>
+                    </div>
+                    <GroupPasswordForm
+                      name={group.name}
+                      pending={pending === group.name}
+                      onPending={setPending}
+                      onStatus={setStatus}
+                      onError={setError}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -679,14 +750,12 @@ function GroupsEditor() {
 
 function GroupPasswordForm({
   name,
-  hasPassword,
   pending,
   onPending,
   onStatus,
   onError,
 }: {
   name: string;
-  hasPassword: boolean;
   pending: boolean;
   onPending: (name: string | null) => void;
   onStatus: (message: string | null) => void;
@@ -714,10 +783,6 @@ function GroupPasswordForm({
 
   return (
     <form className="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={onSubmit}>
-      <div className="min-w-0 flex-1">
-        <p className="font-medium">{name}</p>
-        <p className="text-sm text-muted">{hasPassword ? "Hasło ustawione" : "Brak hasła"}</p>
-      </div>
       <TextField
         name="password"
         type="password"

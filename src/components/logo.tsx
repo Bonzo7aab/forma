@@ -39,6 +39,10 @@ export function Logo({
   );
 }
 
+export function BrandMark({ onDark = false, className }: { onDark?: boolean; className?: string }) {
+  return <Mark onDark={onDark} className={className} />;
+}
+
 function Mark({ onDark, className }: { onDark: boolean; className?: string }) {
   const ground = onDark ? "var(--foam)" : "var(--pine)";
   const ink = onDark ? "var(--pine)" : "var(--foam)";

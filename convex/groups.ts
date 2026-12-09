@@ -81,6 +81,88 @@ export const create = mutation({
   },
 });
 
+export const rename = mutation({
+  args: { name: v.string(), nextName: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const name = requiredText(args.name, 1, 40, "Grupa");
+    const nextName = requiredText(args.nextName, 1, 40, "Grupa");
+    if (name === nextName) return null;
+    const known = await knownGroupNames(ctx);
+    if (!known.includes(name)) {
+      throw new ConvexError("Nie ma takiej grupy.");
+    }
+    if (known.includes(nextName)) {
+      throw new ConvexError("Ta grupa już istnieje.");
+    }
+    const existing = await ctx.db
+      .query("groups")
+      .withIndex("by_name", (q) => q.eq("name", name))
+      .unique();
+    if (existing) {
+      await ctx.db.patch("groups", existing._id, { name: nextName });
+    } else {
+      await ctx.db.insert("groups", { name: nextName, passwordHash: "" });
+    }
+    for (const athlete of await athletesForGroup(ctx, name)) {
+      await ctx.db.patch("athletes", athlete._id, { group: nextName });
+    }
+    return null;
+  },
+});
+
+export const remove = mutation({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const name = requiredText(args.name, 1, 40, "Grupa");
+    const known = await knownGroupNames(ctx);
+    if (!known.includes(name)) {
+      throw new ConvexError("Nie ma takiej grupy.");
+    }
+    const people = await athletesForGroup(ctx, name);
+    if (people.length > 0) {
+      throw new ConvexError("Najpierw przenieś lub usuń osoby z tej grupy.");
+    }
+    const existing = await ctx.db
+      .query("groups")
+      .withIndex("by_name", (q) => q.eq("name", name))
+      .unique();
+    if (existing === null) return null;
+    const sessions = await ctx.db
+      .query("groupSessions")
+      .withIndex("by_group", (q) => q.eq("groupId", existing._id))
+      .take(100);
+    for (const session of sessions) {
+      await ctx.db.delete("groupSessions", session._id);
+    }
+    const photos = await ctx.db
+      .query("groupImages")
+      .withIndex("by_group", (q) => q.eq("groupId", existing._id))
+      .take(100);
+    for (const photo of photos) {
+      await ctx.storage.delete(photo.imageId);
+      await ctx.db.delete("groupImages", photo._id);
+    }
+    await ctx.db.delete("groups", existing._id);
+    return null;
+  },
+});
+
+async function athletesForGroup(ctx: ReadCtx, name: string) {
+  const active = await ctx.db
+    .query("athletes")
+    .withIndex("by_active", (q) => q.eq("active", true))
+    .take(200);
+  const hidden = await ctx.db
+    .query("athletes")
+    .withIndex("by_active", (q) => q.eq("active", false))
+    .take(200);
+  return [...active, ...hidden].filter((athlete) => athlete.group === name);
+}
+
 export const setPassword = mutation({
   args: { name: v.string(), password: v.string() },
   returns: v.null(),
