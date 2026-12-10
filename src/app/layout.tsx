@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import { Suspense } from "react";
+import { BootGate, BootSplash, bootDetectScript, bootSplashCss } from "@/components/boot-splash";
 import { RegisterServiceWorker } from "@/components/register-sw";
 import { TimerNavProvider } from "@/components/timer-nav";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
@@ -46,12 +47,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="pl" className={`${nunito.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <script dangerouslySetInnerHTML={{ __html: bootDetectScript }} />
+        <style dangerouslySetInnerHTML={{ __html: bootSplashCss }} />
       </head>
       <body className="min-h-full">
+        <BootSplash />
         <RegisterServiceWorker version={appVersion()} />
         <Suspense fallback={<div className="min-h-screen bg-paper" />}>
           <ConvexAuthNextjsServerProvider>
-            <TimerNavProvider>{children}</TimerNavProvider>
+            <TimerNavProvider>
+              <BootGate />
+              {children}
+            </TimerNavProvider>
           </ConvexAuthNextjsServerProvider>
         </Suspense>
       </body>
