@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Nunito } from "next/font/google";
 import { Suspense } from "react";
-import { BootGate, BootSplash, bootDetectScript, bootSplashCss } from "@/components/boot-splash";
+import { BootGate, BootSplash } from "@/components/boot-splash";
 import { RegisterServiceWorker } from "@/components/register-sw";
 import { TimerNavProvider } from "@/components/timer-nav";
+import { bootDetectScript, bootSplashCss } from "@/lib/boot-splash";
 import { ConvexAuthNextjsServerProvider } from "@/lib/convexAuth";
 import { appVersion, siteOrigin } from "@/lib/site";
 import { themeBootScript, themeColorDark, themeColorLight } from "@/lib/theme";
