@@ -58,6 +58,7 @@ export type TrainingActions = {
   updateItem: (input: { itemId: string; name: string; muscle: MuscleId; sets: string; reps: string; note: string }) => void;
   removeItem: (input: { itemId: string }) => void;
   reorderItem: (input: { itemId: string; toIndex: number }) => void;
+  reorderBlock: (input: { blockId: string; toIndex: number }) => void;
   copyIntoSession: (input: { sourceSessionId: string; targetSessionId: string }) => void;
   copyItemIntoSession: (input: { itemId: string; targetSessionId: string }) => void;
 };
@@ -209,6 +210,9 @@ export function TrainingOfflineProvider({ children }: { children: ReactNode }) {
       },
       reorderItem(input) {
         commit({ kind: "reorderItem", clientId: localId(), ...input });
+      },
+      reorderBlock(input) {
+        commit({ kind: "reorderBlock", clientId: localId(), ...input });
       },
       copyIntoSession(input) {
         const current = currentTrainingState() ?? emptyPersisted();

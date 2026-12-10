@@ -163,6 +163,7 @@ export type TrainingOp =
     }
   | { kind: "removeItem"; clientId: string; itemId: string }
   | { kind: "reorderItem"; clientId: string; itemId: string; toIndex: number }
+  | { kind: "reorderBlock"; clientId: string; blockId: string; toIndex: number }
   | {
       kind: "copyIntoSession";
       clientId: string;
@@ -386,6 +387,8 @@ function applyOp(snapshot: TrainingSnapshot, op: TrainingOp): TrainingSnapshot {
       return removeItem(snapshot, op.itemId);
     case "reorderItem":
       return reorderItem(snapshot, op);
+    case "reorderBlock":
+      return reorderBlock(snapshot, op);
     case "copyIntoSession":
       return copyIntoSession(snapshot, op);
     case "copyItemIntoSession":
@@ -543,6 +546,21 @@ function reorderItem(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { kind:
       return { ...block, items: items.map((item, sortOrder) => ({ ...item, sortOrder })) };
     }),
   }));
+}
+
+function reorderBlock(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { kind: "reorderBlock" }>): TrainingSnapshot {
+  const sessionId = sessionIdForBlock(snapshot, op.blockId);
+  if (!sessionId) throw new TrainingInputError("Nie znaleziono pakietu.");
+  return updateDetail(snapshot, sessionId, (detail) => {
+    const blocks = [...detail.blocks].sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id));
+    const index = blocks.findIndex((block) => block.id === op.blockId);
+    if (index < 0) return detail;
+    const [moved] = blocks.splice(index, 1);
+    if (!moved) return detail;
+    const target = Math.max(0, Math.min(Math.trunc(op.toIndex), blocks.length));
+    blocks.splice(target, 0, moved);
+    return { ...detail, blocks: blocks.map((block, sortOrder) => ({ ...block, sortOrder })) };
+  });
 }
 
 function removeBlock(snapshot: TrainingSnapshot, blockId: string): TrainingSnapshot {

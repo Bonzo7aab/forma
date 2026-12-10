@@ -280,6 +280,57 @@ function TimerScreen({
     }
     onClose();
   };
+
+  useEffect(() => {
+    const href = window.location.href;
+    let closedByHistory = false;
+    let pushed = false;
+    let removePop = () => {};
+
+    const id = window.setTimeout(() => {
+      const base = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+      try {
+        window.history.pushState({ ...base, formaStoper: true }, "");
+      } catch {
+        try {
+          window.history.pushState({ formaStoper: true }, "");
+        } catch {
+          return;
+        }
+      }
+      pushed = true;
+
+      function onPop(event: PopStateEvent) {
+        event.stopImmediatePropagation();
+        if (window.location.href !== href) {
+          const state = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+          window.history.pushState({ ...state, formaStoper: true }, "", href);
+        }
+        if (closedByHistory) return;
+        closedByHistory = true;
+        closeRef.current();
+      }
+
+      window.addEventListener("popstate", onPop, true);
+      removePop = () => window.removeEventListener("popstate", onPop, true);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(id);
+      removePop();
+      if (!pushed || closedByHistory || window.location.href !== href) return;
+      const swallow = (event: PopStateEvent) => {
+        window.removeEventListener("popstate", swallow, true);
+        event.stopImmediatePropagation();
+        if (window.location.href !== href) {
+          const state = window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+          window.history.pushState(state, "", href);
+        }
+      };
+      window.addEventListener("popstate", swallow, true);
+      window.history.back();
+    };
+  }, []);
   const listedExercise = mode === "stopwatch" ? exercises[splits.length] : phase?.exerciseName;
   const listedDescription = listedExercise ? descriptionFor(listedExercise, exercises, descriptions) : "";
   const upcomingExercise = upcomingExerciseName(mode, exercises, program?.phases, view.phaseIndex, listedExercise, splits.length);

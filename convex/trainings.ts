@@ -956,6 +956,7 @@ const offlineOp = v.union(
   }),
   v.object({ kind: v.literal("removeItem"), clientId: v.string(), itemId: v.string() }),
   v.object({ kind: v.literal("reorderItem"), clientId: v.string(), itemId: v.string(), toIndex: v.number() }),
+  v.object({ kind: v.literal("reorderBlock"), clientId: v.string(), blockId: v.string(), toIndex: v.number() }),
   v.object({
     kind: v.literal("copyIntoSession"),
     clientId: v.string(),
@@ -1243,6 +1244,25 @@ async function applyOfflineOp(
         for (let position = 0; position < next.length; position += 1) {
           if (next[position].sortOrder !== position) {
             await ctx.db.patch("trainingItems", next[position]._id, { sortOrder: position });
+          }
+        }
+      }
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "reorderBlock": {
+      const blockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.blockId ?? "");
+      const block = await requireBlock(ctx, blockId);
+      const blocks = await blocksFor(ctx, block.sessionId);
+      const index = blocks.findIndex((row) => row._id === block._id);
+      if (index >= 0) {
+        const next = blocks.slice();
+        const [moved] = next.splice(index, 1);
+        const target = Math.max(0, Math.min(Math.trunc(op.toIndex ?? index), next.length));
+        if (moved) next.splice(target, 0, moved);
+        for (let position = 0; position < next.length; position += 1) {
+          if (next[position].sortOrder !== position) {
+            await ctx.db.patch("trainingBlocks", next[position]._id, { sortOrder: position });
           }
         }
       }

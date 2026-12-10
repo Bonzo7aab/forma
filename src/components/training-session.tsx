@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { closestCenter, DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, DragOverlay, KeyboardSensor, MouseSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -169,6 +169,10 @@ export function useAddTraining(slot: Pick<Slot, "id" | "weekday" | "sessions">) 
   return { add, pending, error };
 }
 
+function bySeriesOrder(left: { sortOrder: number; id: string }, right: { sortOrder: number; id: string }) {
+  return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
+}
+
 export function WorkoutPlan({
   sessionId,
   muscles,
@@ -187,18 +191,21 @@ export function WorkoutPlan({
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const openedToken = useRef(0);
 
+  const blocks = detail ? [...detail.blocks].sort(bySeriesOrder) : [];
+  const firstBlockId = blocks[0]?.id ?? "";
+
   useEffect(() => {
-    if (!composeToken || composeToken === openedToken.current || !detail?.blocks[0]) return;
+    if (!composeToken || composeToken === openedToken.current || !firstBlockId) return;
     openedToken.current = composeToken;
-    setComposer(detail.blocks[0].id);
-  }, [composeToken, detail]);
+    setComposer(firstBlockId);
+  }, [composeToken, firstBlockId]);
 
   if (detail === null) {
     return <p className="text-sm text-muted">Nie znaleziono tego treningu.</p>;
   }
 
-  const blank = detail.blocks.every((block) => block.items.length === 0);
-  const firstBlock = detail.blocks[0];
+  const blank = blocks.every((block) => block.items.length === 0);
+  const firstBlock = blocks[0];
 
   if (blank) {
     return (
@@ -222,21 +229,14 @@ export function WorkoutPlan({
 
   return (
     <div className="flex w-full flex-col gap-3 sm:gap-4">
-      {detail.blocks.map((block, index) => (
-        <ExercisePackage
-          key={block.id}
-          sessionId={sessionId}
-          block={block}
-          timerLabel={timerMenuLabel(block, index, detail.blocks)}
-          timerOrder={index}
-          canRemove={detail.blocks.length > 1}
-          muscles={muscles}
-          library={library}
-          composing={composer === block.id}
-          onCompose={() => setComposer(block.id)}
-          onStop={() => setComposer(null)}
-        />
-      ))}
+      <SeriesList
+        sessionId={sessionId}
+        blocks={blocks}
+        muscles={muscles}
+        library={library}
+        composer={composer}
+        onCompose={setComposer}
+      />
       <AddSeriesMenu
         pending={addingSeries}
         onAdd={async (format) => {
@@ -256,12 +256,119 @@ export function WorkoutPlan({
   );
 }
 
+function SeriesList({
+  sessionId,
+  blocks,
+  muscles,
+  library,
+  composer,
+  onCompose,
+}: {
+  sessionId: string;
+  blocks: Block[];
+  muscles: Muscle[];
+  library: Example[];
+  composer: string | null;
+  onCompose: (blockId: string | null) => void;
+}) {
+  const { reorderBlock } = useTrainingActions();
+  const [pendingOrder, setPendingOrder] = useState<Block[] | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const sorted = [...blocks].sort(bySeriesOrder);
+  const order = pendingOrder && sameBlockSet(pendingOrder, sorted) && !sameBlockOrder(pendingOrder, sorted) ? pendingOrder : sorted;
+  const active = order.find((block) => block.id === activeId) ?? null;
+  const canReorder = order.length > 1;
+
+  function onDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+  }
+
+  function onDragEnd(event: DragEndEvent) {
+    const { active: dragged, over } = event;
+    setActiveId(null);
+    if (!over || dragged.id === over.id) return;
+    const from = order.findIndex((block) => block.id === dragged.id);
+    const to = order.findIndex((block) => block.id === over.id);
+    if (from < 0 || to < 0 || from === to) return;
+    const next = arrayMove(order, from, to);
+    setPendingOrder(next);
+    try {
+      reorderBlock({ blockId: String(dragged.id), toIndex: to });
+    } catch (cause) {
+      setPendingOrder(null);
+      setError(errorText(cause));
+    }
+  }
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      modifiers={[restrictToVerticalAxis]}
+      onDragStart={onDragStart}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={onDragEnd}
+    >
+      <SortableContext items={order.map((block) => block.id)} strategy={verticalListSortingStrategy}>
+        <div className="flex flex-col gap-3 sm:gap-4">
+          {order.map((block, index) => (
+            <ExercisePackage
+              key={block.id}
+              sessionId={sessionId}
+              block={block}
+              timerLabel={timerMenuLabel(block, index, order)}
+              timerOrder={index}
+              canRemove={order.length > 1}
+              canReorder={canReorder}
+              muscles={muscles}
+              library={library}
+              composing={composer === block.id}
+              onCompose={() => onCompose(block.id)}
+              onStop={() => onCompose(null)}
+            />
+          ))}
+        </div>
+      </SortableContext>
+      <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
+        {active ? <SeriesPreview block={active} /> : null}
+      </DragOverlay>
+      {error ? <p className="px-4 text-sm text-clay sm:px-0">{error}</p> : null}
+    </DndContext>
+  );
+}
+
+function sameBlockSet(left: Block[], right: Block[]) {
+  if (left.length !== right.length) return false;
+  const ids = new Set(left.map((block) => block.id));
+  return right.every((block) => ids.has(block.id));
+}
+
+function sameBlockOrder(left: Block[], right: Block[]) {
+  return left.every((block, index) => block.id === right[index]?.id);
+}
+
+function SeriesPreview({ block }: { block: Block }) {
+  const names = block.items.map((item) => item.name).filter(Boolean);
+  return (
+    <div className="rounded-2xl bg-gold-soft px-3 py-2.5 shadow-[0_8px_24px_rgba(28,25,21,0.16)]">
+      <p className="text-sm font-medium">{blockKindLabel(block.sets, block.format)}</p>
+      <p className="mt-0.5 truncate text-sm text-muted">{names.length > 0 ? names.join(", ") : "Pusta seria"}</p>
+    </div>
+  );
+}
+
 function ExercisePackage({
   sessionId,
   block,
   timerLabel,
   timerOrder,
   canRemove,
+  canReorder,
   muscles,
   library,
   composing,
@@ -273,12 +380,17 @@ function ExercisePackage({
   timerLabel: string;
   timerOrder: number;
   canRemove: boolean;
+  canReorder: boolean;
   muscles: Muscle[];
   library: Example[];
   composing: boolean;
   onCompose: () => void;
   onStop: () => void;
 }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: block.id,
+    disabled: !canReorder,
+  });
   const { setBlockSets, setBlockTiming, removeBlock } = useTrainingActions();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -346,8 +458,24 @@ function ExercisePackage({
   const kindLabel = blockKindLabel(block.sets, block.format);
 
   return (
-    <section className="bg-gold-soft/70 px-3 py-2.5 sm:rounded-2xl sm:p-4">
+    <section
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("bg-gold-soft/70 px-3 py-2.5 sm:rounded-2xl sm:p-4", isDragging && "relative z-10 opacity-40")}
+    >
       <div className="flex flex-wrap items-center gap-2">
+        {canReorder ? (
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            className="grid h-10 w-10 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted outline-none hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine active:cursor-grabbing"
+            {...attributes}
+            {...listeners}
+            aria-label="Zmień kolejność serii"
+          >
+            <GripIcon />
+          </button>
+        ) : null}
         <label className="flex items-center gap-1.5">
           <input
             key={block.sets}
@@ -470,6 +598,19 @@ function ExercisePackage({
         }}
       />
     </section>
+  );
+}
+
+function GripIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
+      <circle cx="7" cy="5.5" r="1.15" />
+      <circle cx="13" cy="5.5" r="1.15" />
+      <circle cx="7" cy="10" r="1.15" />
+      <circle cx="13" cy="10" r="1.15" />
+      <circle cx="7" cy="14.5" r="1.15" />
+      <circle cx="13" cy="14.5" r="1.15" />
+    </svg>
   );
 }
 
@@ -955,12 +1096,17 @@ function WorkoutItem({
 
   useEffect(() => {
     if (!editing) return;
-    function onPointer(event: PointerEvent) {
-      if (editRef.current?.contains(event.target as Node)) return;
+    function outside(event: Event) {
+      const target = event.target;
+      if (!(target instanceof Node) || editRef.current?.contains(target)) return;
       setEditing(false);
     }
-    document.addEventListener("pointerdown", onPointer);
-    return () => document.removeEventListener("pointerdown", onPointer);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("click", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("click", outside, true);
+    };
   }, [editing]);
 
   async function saveEdit(openNext: boolean) {
@@ -1064,7 +1210,23 @@ function WorkoutItem({
       className={cn("py-1.5 sm:py-2.5", isDragging && "relative z-10 opacity-40")}
     >
       {editing ? (
-        <form ref={editRef} onSubmit={(event) => event.preventDefault()} onKeyDown={onEditKeyDown} className="relative">
+        <form
+          ref={editRef}
+          onSubmit={(event) => event.preventDefault()}
+          onKeyDown={onEditKeyDown}
+          onBlur={(event) => {
+            if (saving.current) return;
+            const next = event.relatedTarget;
+            if (next instanceof Node && editRef.current?.contains(next)) return;
+            window.setTimeout(() => {
+              if (saving.current) return;
+              const active = document.activeElement;
+              if (active instanceof Node && editRef.current?.contains(active)) return;
+              setEditing(false);
+            }, 0);
+          }}
+          className="relative"
+        >
           <div className="flex h-10 items-center rounded-xl border border-line bg-card focus-within:border-pine">
             <input
               ref={nameRef}
