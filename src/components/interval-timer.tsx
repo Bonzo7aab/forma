@@ -484,6 +484,30 @@ function TimerScreen({
     setView(idleView);
   }
 
+  function restart() {
+    const steps = toPlan(plan);
+    const built =
+      activeFormat === "Timer"
+        ? buildTimerProgram(timerSec, prepareSec)
+        : activeFormat === "Własny"
+          ? buildCustomProgram(steps, exercises)
+          : buildProgram({ format: activeFormat, sets: String(count), timing: { workSec, restSec, prepareSec }, exercises });
+    if (!built || built.phases.length === 0) {
+      reset();
+      return;
+    }
+    const nowMs = clockNow();
+    programRef.current = built;
+    run.current = { status: "ready", phaseIndex: 0, offsetMs: 0, anchor: nowMs, totalMs: 0 };
+    cues.current = { phaseId: "", warned: new Set(), done: false, lastFrame: nowMs };
+    setProgram(built);
+    setLaps(0);
+    setSplits([]);
+    beeperRef.current?.setMuted(!sound);
+    beeperRef.current?.unlock();
+    show(nowMs);
+  }
+
   function toggleSound() {
     const next = !sound;
     setSound(next);
@@ -798,7 +822,7 @@ function TimerScreen({
           ) : status === "done" ? (
             <button
               type="button"
-              onClick={reset}
+              onClick={restart}
               className="h-14 w-full rounded-full bg-pine text-lg font-semibold text-foam outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
             >
               Od nowa
@@ -808,7 +832,7 @@ function TimerScreen({
               <TransportButton mode={status === "ready" ? "start" : status === "paused" ? "resume" : "pause"} onClick={toggle} />
               <button
                 type="button"
-                onClick={reset}
+                onClick={restart}
                 className="h-11 rounded-full px-4 text-sm font-semibold opacity-80 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
               >
                 Od nowa

@@ -22,7 +22,6 @@ import { CSS } from "@dnd-kit/utilities";
 import { InfoTip } from "@/components/info-tip";
 import { useSessionDetail, useTrainingActions } from "@/components/training-offline";
 import { IntervalTimer } from "@/components/interval-timer";
-import { useRegisterTimer } from "@/components/timer-nav";
 import { Button, Drawer } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { dateInputToUtc, errorText } from "@/lib/format";
@@ -461,7 +460,6 @@ function SeriesList({
               sessionId={sessionId}
               block={block}
               timerLabel={timerMenuLabel(block, index, order)}
-              timerOrder={index}
               canRemove={order.length > 1}
               canReorder={canReorder}
               draggingKind={activeDrag?.kind ?? null}
@@ -528,7 +526,6 @@ function ExercisePackage({
   sessionId,
   block,
   timerLabel,
-  timerOrder,
   canRemove,
   canReorder,
   draggingKind,
@@ -541,7 +538,6 @@ function ExercisePackage({
   sessionId: string;
   block: Block;
   timerLabel: string;
-  timerOrder: number;
   canRemove: boolean;
   canReorder: boolean;
   draggingKind: DragKind | null;
@@ -569,8 +565,6 @@ function ExercisePackage({
   const [kindOpen, setKindOpen] = useState(false);
   const [kindPending, setKindPending] = useState(false);
   const lastKindTap = useRef(0);
-  const openTimer = useCallback(() => setTimerOpen(true), []);
-  useRegisterTimer(block.id, timerLabel, timerOrder, openTimer);
 
   async function onSetsBlur(value: string) {
     if (value === block.sets) return;

@@ -11,7 +11,7 @@ export default convexAuthNextjsProxy(async (request, { isAuthenticated }) => {
   if (path === "/logowanie") {
     const signedIn = await isAuthenticated();
     if (signedIn) {
-      return nextjsProxyRedirect(request, "/admin");
+      return nextjsProxyRedirect(request, "/admin/trening");
     }
   }
 });

@@ -1,58 +1,19 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { IntervalTimer } from "@/components/interval-timer";
 import { cn } from "@/lib/cn";
 
-type TimerTarget = {
-  id: string;
-  label: string;
-  order: number;
-  open: () => void;
-};
-
-const RegisterContext = createContext<((target: TimerTarget) => () => void) | null>(null);
-const EntriesContext = createContext<TimerTarget[]>([]);
-
 export function TimerNavProvider({ children }: { children: ReactNode }) {
-  const [entries, setEntries] = useState<TimerTarget[]>([]);
-  const register = useCallback((target: TimerTarget) => {
-    setEntries((current) => [...current, target]);
-    return () => setEntries((current) => current.filter((item) => item !== target));
-  }, []);
-  return (
-    <RegisterContext.Provider value={register}>
-      <EntriesContext.Provider value={entries}>{children}</EntriesContext.Provider>
-    </RegisterContext.Provider>
-  );
-}
-
-export function useRegisterTimer(id: string, label: string, order: number, open: () => void) {
-  const register = useContext(RegisterContext);
-  useEffect(() => {
-    if (!register) return;
-    return register({ id, label, order, open });
-  }, [register, id, label, order, open]);
+  return children;
 }
 
 export function TimerNavButton() {
-  const entries = useContext(EntriesContext);
   const [open, setOpen] = useState(false);
-  const first = [...entries].sort((left, right) => left.order - right.order)[0];
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          if (first) {
-            first.open();
-            return;
-          }
-          setOpen(true);
-        }}
-        className={buttonClass}
-      >
+      <button type="button" onClick={() => setOpen(true)} className={buttonClass}>
         <StopwatchIcon />
         Stoper
       </button>

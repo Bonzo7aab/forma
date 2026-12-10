@@ -27,7 +27,7 @@ export function LoginForm() {
       ? await signUp({ username, password })
       : await signIn({ username, password });
     if (result.status === "complete") {
-      router.push("/admin");
+      router.push("/admin/trening");
       router.refresh();
       return;
     }

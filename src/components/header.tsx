@@ -76,7 +76,7 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
 
   function chooseMode(mode: "admin" | "user") {
     if (mode === "admin") {
-      if (!onAdmin) router.push("/admin");
+      if (!onAdmin) router.push("/admin/trening");
       return;
     }
     if (onAdmin) router.push("/");
