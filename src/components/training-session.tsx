@@ -298,7 +298,10 @@ function SeriesList({
   );
   const sorted = [...blocks].sort(bySeriesOrder);
   const order =
-    pendingBlocks && sameBlockSet(pendingBlocks, sorted) && !sameBlocksItems(pendingBlocks, sorted)
+    pendingBlocks &&
+    sameBlockSet(pendingBlocks, sorted) &&
+    sameItemMembership(pendingBlocks, sorted) &&
+    !sameBlocksItems(pendingBlocks, sorted)
       ? pendingBlocks
       : sorted;
   const canReorder = order.length > 1;
@@ -497,6 +500,18 @@ function sameBlocksItems(left: Block[], right: Block[]) {
     if (!other || block.id !== other.id || block.items.length !== other.items.length) return false;
     return block.items.every((item, itemIndex) => item.id === other.items[itemIndex]?.id);
   });
+}
+
+function sameItemMembership(left: Block[], right: Block[]) {
+  if (left.length !== right.length) return false;
+  const rightById = new Map(right.map((block) => [block.id, block]));
+  for (const block of left) {
+    const other = rightById.get(block.id);
+    if (!other || other.items.length !== block.items.length) return false;
+    const ids = new Set(block.items.map((item) => item.id));
+    if (!other.items.every((item) => ids.has(item.id))) return false;
+  }
+  return true;
 }
 
 function SeriesPreview({ block }: { block: Block }) {
