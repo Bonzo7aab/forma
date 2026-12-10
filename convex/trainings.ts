@@ -956,6 +956,13 @@ const offlineOp = v.union(
   }),
   v.object({ kind: v.literal("removeItem"), clientId: v.string(), itemId: v.string() }),
   v.object({ kind: v.literal("reorderItem"), clientId: v.string(), itemId: v.string(), toIndex: v.number() }),
+  v.object({
+    kind: v.literal("moveItem"),
+    clientId: v.string(),
+    itemId: v.string(),
+    toBlockId: v.string(),
+    toIndex: v.number(),
+  }),
   v.object({ kind: v.literal("reorderBlock"), clientId: v.string(), blockId: v.string(), toIndex: v.number() }),
   v.object({
     kind: v.literal("copyIntoSession"),
@@ -1050,6 +1057,7 @@ async function applyOfflineOp(
     muscle?: MuscleId;
     reps?: string;
     itemId?: string;
+    toBlockId?: string;
     toIndex?: number;
     sourceSessionId?: string;
     targetSessionId?: string;
@@ -1244,6 +1252,55 @@ async function applyOfflineOp(
         for (let position = 0; position < next.length; position += 1) {
           if (next[position].sortOrder !== position) {
             await ctx.db.patch("trainingItems", next[position]._id, { sortOrder: position });
+          }
+        }
+      }
+      applied.push({ clientId: op.clientId });
+      return;
+    }
+    case "moveItem": {
+      const itemId = resolveOfflineId(ctx, "trainingItems", ids, op.itemId ?? "");
+      const item = await ctx.db.get("trainingItems", itemId);
+      if (item === null) throw new ConvexError("Nie znaleziono ćwiczenia w treningu.");
+      if (item.blockId === undefined) throw new ConvexError("To ćwiczenie nie jest w pakiecie.");
+      const toBlockId = resolveOfflineId(ctx, "trainingBlocks", ids, op.toBlockId ?? "");
+      const toBlock = await requireBlock(ctx, toBlockId);
+      const fromBlock = await requireBlock(ctx, item.blockId);
+      if (fromBlock.sessionId !== toBlock.sessionId) {
+        throw new ConvexError("Ćwiczenie można przenieść tylko w ramach tego samego treningu.");
+      }
+      const fromItems = await itemsForBlock(ctx, item.blockId);
+      const toItems = item.blockId === toBlock._id ? fromItems : await itemsForBlock(ctx, toBlock._id);
+      const fromIndex = fromItems.findIndex((row) => row._id === item._id);
+      if (fromIndex < 0) {
+        applied.push({ clientId: op.clientId });
+        return;
+      }
+      if (item.blockId === toBlock._id) {
+        const next = fromItems.slice();
+        const [moved] = next.splice(fromIndex, 1);
+        const target = Math.max(0, Math.min(Math.trunc(op.toIndex ?? fromIndex), next.length));
+        if (moved) next.splice(target, 0, moved);
+        for (let position = 0; position < next.length; position += 1) {
+          if (next[position].sortOrder !== position) {
+            await ctx.db.patch("trainingItems", next[position]._id, { sortOrder: position });
+          }
+        }
+      } else {
+        const source = fromItems.slice();
+        const [moved] = source.splice(fromIndex, 1);
+        const destination = toItems.slice();
+        const target = Math.max(0, Math.min(Math.trunc(op.toIndex ?? destination.length), destination.length));
+        if (moved) destination.splice(target, 0, moved);
+        await ctx.db.patch("trainingItems", item._id, { blockId: toBlock._id });
+        for (let position = 0; position < source.length; position += 1) {
+          if (source[position].sortOrder !== position) {
+            await ctx.db.patch("trainingItems", source[position]._id, { sortOrder: position });
+          }
+        }
+        for (let position = 0; position < destination.length; position += 1) {
+          if (destination[position].sortOrder !== position || destination[position]._id === item._id) {
+            await ctx.db.patch("trainingItems", destination[position]._id, { sortOrder: position });
           }
         }
       }

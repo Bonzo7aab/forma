@@ -163,6 +163,7 @@ export type TrainingOp =
     }
   | { kind: "removeItem"; clientId: string; itemId: string }
   | { kind: "reorderItem"; clientId: string; itemId: string; toIndex: number }
+  | { kind: "moveItem"; clientId: string; itemId: string; toBlockId: string; toIndex: number }
   | { kind: "reorderBlock"; clientId: string; blockId: string; toIndex: number }
   | {
       kind: "copyIntoSession";
@@ -387,6 +388,8 @@ function applyOp(snapshot: TrainingSnapshot, op: TrainingOp): TrainingSnapshot {
       return removeItem(snapshot, op.itemId);
     case "reorderItem":
       return reorderItem(snapshot, op);
+    case "moveItem":
+      return moveItem(snapshot, op);
     case "reorderBlock":
       return reorderBlock(snapshot, op);
     case "copyIntoSession":
@@ -546,6 +549,40 @@ function reorderItem(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { kind:
       return { ...block, items: items.map((item, sortOrder) => ({ ...item, sortOrder })) };
     }),
   }));
+}
+
+function moveItem(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { kind: "moveItem" }>): TrainingSnapshot {
+  const found = findItem(snapshot, op.itemId);
+  if (!found) throw new TrainingInputError("Nie znaleziono ćwiczenia w treningu.");
+  if (!found.detail.blocks.some((block) => block.id === op.toBlockId)) {
+    throw new TrainingInputError("Nie znaleziono pakietu.");
+  }
+  if (found.block.id === op.toBlockId) {
+    return reorderItem(snapshot, { kind: "reorderItem", clientId: op.clientId, itemId: op.itemId, toIndex: op.toIndex });
+  }
+  return updateDetail(snapshot, found.detail.id, (detail) => {
+    let moved: TrainingItem | null = null;
+    const without = detail.blocks.map((block) => {
+      if (block.id !== found.block.id) return block;
+      const items = block.items.filter((item) => {
+        if (item.id !== op.itemId) return true;
+        moved = item;
+        return false;
+      });
+      return { ...block, items: items.map((item, sortOrder) => ({ ...item, sortOrder })) };
+    });
+    if (!moved) return detail;
+    return {
+      ...detail,
+      blocks: without.map((block) => {
+        if (block.id !== op.toBlockId) return block;
+        const items = [...block.items];
+        const target = Math.max(0, Math.min(Math.trunc(op.toIndex), items.length));
+        items.splice(target, 0, moved as TrainingItem);
+        return { ...block, items: items.map((item, sortOrder) => ({ ...item, sortOrder })) };
+      }),
+    };
+  });
 }
 
 function reorderBlock(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { kind: "reorderBlock" }>): TrainingSnapshot {

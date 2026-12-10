@@ -1,7 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { closestCenter, DndContext, DragOverlay, KeyboardSensor, MouseSensor, PointerSensor, TouchSensor, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
+import {
+  closestCenter,
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MouseSensor,
+  PointerSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -256,6 +270,8 @@ export function WorkoutPlan({
   );
 }
 
+type DragKind = "block" | "item";
+
 function SeriesList({
   sessionId,
   blocks,
@@ -271,36 +287,129 @@ function SeriesList({
   composer: string | null;
   onCompose: (blockId: string | null) => void;
 }) {
-  const { reorderBlock } = useTrainingActions();
-  const [pendingOrder, setPendingOrder] = useState<Block[] | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const { reorderBlock, reorderItem, moveItem } = useTrainingActions();
+  const [pendingBlocks, setPendingBlocks] = useState<Block[] | null>(null);
+  const [activeDrag, setActiveDrag] = useState<{ kind: DragKind; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const sorted = [...blocks].sort(bySeriesOrder);
-  const order = pendingOrder && sameBlockSet(pendingOrder, sorted) && !sameBlockOrder(pendingOrder, sorted) ? pendingOrder : sorted;
-  const active = order.find((block) => block.id === activeId) ?? null;
+  const order =
+    pendingBlocks && sameBlockSet(pendingBlocks, sorted) && !sameBlocksItems(pendingBlocks, sorted)
+      ? pendingBlocks
+      : sorted;
   const canReorder = order.length > 1;
+  const activeBlock = activeDrag?.kind === "block" ? order.find((block) => block.id === activeDrag.id) ?? null : null;
+  const activeItem =
+    activeDrag?.kind === "item"
+      ? order.flatMap((block) => block.items).find((item) => item.id === activeDrag.id) ?? null
+      : null;
+
+  function blockIdFor(id: string) {
+    if (id.startsWith("drop:")) return id.slice(5);
+    if (order.some((block) => block.id === id)) return id;
+    for (const block of order) {
+      if (block.items.some((item) => item.id === id)) return block.id;
+    }
+    return null;
+  }
 
   function onDragStart(event: DragStartEvent) {
-    setActiveId(String(event.active.id));
+    const kind = event.active.data.current?.kind as DragKind | undefined;
+    if (kind !== "block" && kind !== "item") return;
+    setActiveDrag({ kind, id: String(event.active.id) });
+  }
+
+  function onDragOver(event: DragOverEvent) {
+    const { active, over } = event;
+    if (!over || activeDrag?.kind !== "item" || active.id === over.id) return;
+    const fromBlockId = blockIdFor(String(active.id));
+    const toBlockId = blockIdFor(String(over.id));
+    if (!fromBlockId || !toBlockId) return;
+
+    setPendingBlocks((prev) => {
+      const base = (prev && sameBlockSet(prev, sorted) ? prev : order).map((block) => ({
+        ...block,
+        items: [...block.items],
+      }));
+      const fromBlock = base.find((block) => block.id === fromBlockId);
+      const toBlock = base.find((block) => block.id === toBlockId);
+      if (!fromBlock || !toBlock) return prev;
+      const fromIndex = fromBlock.items.findIndex((item) => item.id === active.id);
+      if (fromIndex < 0) return prev;
+
+      if (fromBlockId === toBlockId) {
+        const toIndex = toBlock.items.findIndex((item) => item.id === over.id);
+        if (toIndex < 0 || fromIndex === toIndex) return prev;
+        return base.map((block) =>
+          block.id === fromBlockId
+            ? {
+                ...block,
+                items: arrayMove(block.items, fromIndex, toIndex).map((item, sortOrder) => ({ ...item, sortOrder })),
+              }
+            : block,
+        );
+      }
+
+      const [moved] = fromBlock.items.splice(fromIndex, 1);
+      if (!moved) return prev;
+      const overIndex = toBlock.items.findIndex((item) => item.id === over.id);
+      const insertAt = overIndex >= 0 ? overIndex : toBlock.items.length;
+      toBlock.items.splice(insertAt, 0, moved);
+      return base.map((block) => ({
+        ...block,
+        items: block.items.map((item, sortOrder) => ({ ...item, sortOrder })),
+      }));
+    });
   }
 
   function onDragEnd(event: DragEndEvent) {
     const { active: dragged, over } = event;
-    setActiveId(null);
-    if (!over || dragged.id === over.id) return;
-    const from = order.findIndex((block) => block.id === dragged.id);
-    const to = order.findIndex((block) => block.id === over.id);
-    if (from < 0 || to < 0 || from === to) return;
-    const next = arrayMove(order, from, to);
-    setPendingOrder(next);
+    const kind = activeDrag?.kind;
+    setActiveDrag(null);
+    if (!kind || !over) {
+      setPendingBlocks(null);
+      return;
+    }
+
+    if (kind === "block") {
+      const from = order.findIndex((block) => block.id === dragged.id);
+      const to = order.findIndex((block) => block.id === over.id);
+      setPendingBlocks(null);
+      if (from < 0 || to < 0 || from === to) return;
+      const next = arrayMove(order, from, to);
+      setPendingBlocks(next);
+      try {
+        reorderBlock({ blockId: String(dragged.id), toIndex: to });
+      } catch (cause) {
+        setPendingBlocks(null);
+        setError(errorText(cause));
+      }
+      return;
+    }
+
+    const view = pendingBlocks && sameBlockSet(pendingBlocks, sorted) ? pendingBlocks : order;
+    const toBlock = view.find((block) => block.items.some((item) => item.id === dragged.id));
+    const fromBlock = sorted.find((block) => block.items.some((item) => item.id === dragged.id));
+    const toIndex = toBlock?.items.findIndex((item) => item.id === dragged.id) ?? -1;
+    const fromIndex = fromBlock?.items.findIndex((item) => item.id === dragged.id) ?? -1;
+    if (!toBlock || !fromBlock || toIndex < 0 || fromIndex < 0 || (fromBlock.id === toBlock.id && fromIndex === toIndex)) {
+      setPendingBlocks(null);
+      return;
+    }
+    setPendingBlocks(view);
     try {
-      reorderBlock({ blockId: String(dragged.id), toIndex: to });
+      if (fromBlock.id === toBlock.id) {
+        reorderItem({ itemId: String(dragged.id), toIndex });
+      } else {
+        moveItem({ itemId: String(dragged.id), toBlockId: toBlock.id, toIndex });
+      }
     } catch (cause) {
-      setPendingOrder(null);
+      setPendingBlocks(null);
       setError(errorText(cause));
     }
   }
@@ -311,7 +420,11 @@ function SeriesList({
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis]}
       onDragStart={onDragStart}
-      onDragCancel={() => setActiveId(null)}
+      onDragOver={onDragOver}
+      onDragCancel={() => {
+        setActiveDrag(null);
+        setPendingBlocks(null);
+      }}
       onDragEnd={onDragEnd}
     >
       <SortableContext items={order.map((block) => block.id)} strategy={verticalListSortingStrategy}>
@@ -325,6 +438,7 @@ function SeriesList({
               timerOrder={index}
               canRemove={order.length > 1}
               canReorder={canReorder}
+              draggingKind={activeDrag?.kind ?? null}
               muscles={muscles}
               library={library}
               composing={composer === block.id}
@@ -335,7 +449,12 @@ function SeriesList({
         </div>
       </SortableContext>
       <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
-        {active ? <SeriesPreview block={active} /> : null}
+        {activeBlock ? <SeriesPreview block={activeBlock} /> : null}
+        {activeItem ? (
+          <div className="flex items-center gap-2 rounded-xl bg-card px-2 py-1 shadow-[0_8px_24px_rgba(28,25,21,0.16)] sm:py-2">
+            <ExerciseLabel item={activeItem} description={exerciseDescription(activeItem, library)} />
+          </div>
+        ) : null}
       </DragOverlay>
       {error ? <p className="px-4 text-sm text-clay sm:px-0">{error}</p> : null}
     </DndContext>
@@ -348,8 +467,13 @@ function sameBlockSet(left: Block[], right: Block[]) {
   return right.every((block) => ids.has(block.id));
 }
 
-function sameBlockOrder(left: Block[], right: Block[]) {
-  return left.every((block, index) => block.id === right[index]?.id);
+function sameBlocksItems(left: Block[], right: Block[]) {
+  if (left.length !== right.length) return false;
+  return left.every((block, index) => {
+    const other = right[index];
+    if (!other || block.id !== other.id || block.items.length !== other.items.length) return false;
+    return block.items.every((item, itemIndex) => item.id === other.items[itemIndex]?.id);
+  });
 }
 
 function SeriesPreview({ block }: { block: Block }) {
@@ -369,6 +493,7 @@ function ExercisePackage({
   timerOrder,
   canRemove,
   canReorder,
+  draggingKind,
   muscles,
   library,
   composing,
@@ -381,6 +506,7 @@ function ExercisePackage({
   timerOrder: number;
   canRemove: boolean;
   canReorder: boolean;
+  draggingKind: DragKind | null;
   muscles: Muscle[];
   library: Example[];
   composing: boolean;
@@ -389,7 +515,13 @@ function ExercisePackage({
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
-    disabled: !canReorder,
+    data: { kind: "block" satisfies DragKind },
+    disabled: !canReorder || draggingKind === "item",
+  });
+  const { setNodeRef: setDropRef, isOver } = useDroppable({
+    id: `drop:${block.id}`,
+    data: { kind: "item", blockId: block.id },
+    disabled: draggingKind === "block",
   });
   const { setBlockSets, setBlockTiming, removeBlock } = useTrainingActions();
   const [error, setError] = useState<string | null>(null);
@@ -544,11 +676,23 @@ function ExercisePackage({
         </div>
       </div>
       {timingLine ? <p className="mt-1 text-xs text-muted">{timingLine}</p> : null}
-      {block.items.length === 0 && !composing ? (
-        <p className="mt-4 text-sm text-muted">Dodaj pierwsze ćwiczenie.</p>
-      ) : block.items.length > 0 ? (
-        <ExerciseList items={block.items} muscles={muscles} library={library} onAfterEdit={onCompose} />
-      ) : null}
+      <div
+        ref={setDropRef}
+        className={cn("rounded-xl transition-colors", isOver && draggingKind === "item" && "bg-pine/5")}
+      >
+        {block.items.length === 0 && !composing ? (
+          <p className="mt-4 text-sm text-muted">Dodaj pierwsze ćwiczenie.</p>
+        ) : block.items.length > 0 ? (
+          <ExerciseList
+            items={block.items}
+            blockId={block.id}
+            draggingKind={draggingKind}
+            muscles={muscles}
+            library={library}
+            onAfterEdit={onCompose}
+          />
+        ) : null}
+      </div>
       {composing ? <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} onClose={onStop} /> : null}
       <PlanActions composing={composing} onAdd={onCompose} />
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
@@ -946,16 +1090,6 @@ function AddExercise({
   );
 }
 
-function sameExerciseSet(left: Item[], right: Item[]) {
-  if (left.length !== right.length) return false;
-  const ids = new Set(left.map((item) => item.id));
-  return right.every((item) => ids.has(item.id));
-}
-
-function sameExerciseOrder(left: Item[], right: Item[]) {
-  return left.every((item, index) => item.id === right[index]?.id);
-}
-
 function exerciseDescription(item: Item, library: Example[]) {
   const linked = item.exampleExerciseId ? library.find((exercise) => exercise.id === item.exampleExerciseId) : undefined;
   const named = library.find((exercise) => exercise.name.trim().toLocaleLowerCase("pl") === item.name.trim().toLocaleLowerCase("pl"));
@@ -980,99 +1114,62 @@ function ExerciseLabel({ item, description }: { item: Item; description: string 
 
 function ExerciseList({
   items,
+  blockId,
+  draggingKind,
   muscles,
   library,
   onAfterEdit,
 }: {
   items: Item[];
+  blockId: string;
+  draggingKind: DragKind | null;
   muscles: Muscle[];
   library: Example[];
   onAfterEdit?: () => void;
 }) {
-  const { reorderItem } = useTrainingActions();
-  const [pendingOrder, setPendingOrder] = useState<Item[] | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const order = pendingOrder && sameExerciseSet(pendingOrder, items) && !sameExerciseOrder(pendingOrder, items) ? pendingOrder : items;
-  const active = order.find((item) => item.id === activeId) ?? null;
-
-  function onDragStart(event: DragStartEvent) {
-    setActiveId(String(event.active.id));
-  }
-
-  async function onDragEnd(event: DragEndEvent) {
-    const { active: dragged, over } = event;
-    setActiveId(null);
-    if (!over || dragged.id === over.id) return;
-    const from = order.findIndex((item) => item.id === dragged.id);
-    const to = order.findIndex((item) => item.id === over.id);
-    if (from < 0 || to < 0 || from === to) return;
-    const next = arrayMove(order, from, to);
-    setPendingOrder(next);
-    try {
-      reorderItem({ itemId: String(dragged.id), toIndex: to });
-    } catch (cause) {
-      setPendingOrder(null);
-      setError(errorText(cause));
-    }
-  }
-
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis]}
-      onDragStart={onDragStart}
-      onDragCancel={() => setActiveId(null)}
-      onDragEnd={(event) => void onDragEnd(event)}
-    >
-      <SortableContext items={order.map((item) => item.id)} strategy={verticalListSortingStrategy}>
-        <ol className="mt-1 divide-y divide-ink/15 sm:mt-2">
-          {order.map((item, itemIndex) => (
-            <WorkoutItem
-              key={item.id}
-              item={item}
-              index={itemIndex}
-              muscles={muscles}
-              description={exerciseDescription(item, library)}
-              onAfterEdit={onAfterEdit}
-            />
-          ))}
-        </ol>
-      </SortableContext>
-      <DragOverlay dropAnimation={{ duration: 180, easing: "ease" }}>
-        {active ? (
-          <div className="flex items-center gap-2 rounded-xl bg-card px-2 py-1 shadow-[0_8px_24px_rgba(28,25,21,0.16)] sm:py-2">
-            <span className="w-5 shrink-0 text-sm tabular-nums text-muted">{order.findIndex((item) => item.id === active.id) + 1}</span>
-            <ExerciseLabel item={active} description={exerciseDescription(active, library)} />
-          </div>
-        ) : null}
-      </DragOverlay>
-      {error ? <p className="mt-2 text-sm text-clay">{error}</p> : null}
-    </DndContext>
+    <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
+      <ol className="mt-1 divide-y divide-ink/15 sm:mt-2">
+        {items.map((item, itemIndex) => (
+          <WorkoutItem
+            key={item.id}
+            item={item}
+            index={itemIndex}
+            blockId={blockId}
+            disabled={draggingKind === "block"}
+            muscles={muscles}
+            description={exerciseDescription(item, library)}
+            onAfterEdit={onAfterEdit}
+          />
+        ))}
+      </ol>
+    </SortableContext>
   );
 }
 
 function WorkoutItem({
   item,
   index,
+  blockId,
+  disabled,
   muscles,
   description,
   onAfterEdit,
 }: {
   item: Item;
   index: number;
+  blockId: string;
+  disabled: boolean;
   muscles: Muscle[];
   description: string;
   onAfterEdit?: () => void;
 }) {
   const { updateItem, removeItem } = useTrainingActions();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id, disabled: false });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+    data: { kind: "item" satisfies DragKind, blockId },
+    disabled,
+  });
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(item.name);
   const [reps, setReps] = useState(item.reps);

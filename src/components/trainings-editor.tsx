@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { TrainingSyncStatus, useTrainingActions, useTrainingBoard } from "@/components/training-offline";
 import {
   WorkoutPlan,
@@ -35,6 +35,69 @@ export function TrainingsEditor() {
   );
 }
 
+function dayPillsMask(edges: { left: boolean; right: boolean }) {
+  if (edges.left && edges.right) {
+    return "linear-gradient(to right, transparent, #000 1.25rem, #000 calc(100% - 1.75rem), transparent)";
+  }
+  if (edges.right) return "linear-gradient(to right, #000 calc(100% - 1.75rem), transparent)";
+  if (edges.left) return "linear-gradient(to right, transparent, #000 1.25rem)";
+  return undefined;
+}
+
+function DayPillsScroller({ count, children }: { count: number; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const update = () => {
+      const max = node.scrollWidth - node.clientWidth;
+      const left = node.scrollLeft > 1;
+      const right = max - node.scrollLeft > 1;
+      setEdges((current) => (current.left === left && current.right === right ? current : { left, right }));
+    };
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    for (const child of node.children) observer.observe(child);
+    return () => {
+      node.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [count]);
+
+  const mask = dayPillsMask(edges);
+  return (
+    <div
+      ref={ref}
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+      className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {children}
+    </div>
+  );
+}
+
+function todayWeekday() {
+  const day = new Date().getDay();
+  return (day === 0 ? 7 : day) as (typeof weekdays)[number]["value"];
+}
+
+function closestSlotId(board: NonNullable<ReturnType<typeof useTrainingBoard>["board"]>) {
+  if (board.length === 0) return null;
+  const today = todayWeekday();
+  return [...board]
+    .map((slot) => {
+      const forward = (slot.weekday - today + 7) % 7;
+      const backward = (today - slot.weekday + 7) % 7;
+      const dist = Math.min(forward, backward);
+      return { id: slot.id, dist, forward, time: slot.time };
+    })
+    .sort((a, b) => a.dist - b.dist || a.forward - b.forward || a.time.localeCompare(b.time))[0]?.id ?? null;
+}
+
 function TrainingDays({
   board,
   muscles,
@@ -46,24 +109,33 @@ function TrainingDays({
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const activeId = selectedId && board.some((slot) => slot.id === selectedId) ? selectedId : (board[0]?.id ?? null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const fallbackId = closestSlotId(board);
+  const activeId = selectedId && board.some((slot) => slot.id === selectedId) ? selectedId : fallbackId;
   const active = board.find((slot) => slot.id === activeId) ?? null;
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onPointer(event: PointerEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
 
   return (
     <div className="-mx-4 flex flex-col gap-4 sm:mx-0">
       <div className="flex items-center gap-2 px-4 sm:px-0">
-        <button
-          type="button"
-          aria-label="Nowa godzina"
-          onClick={() => setAddOpen(true)}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted/70 outline-none hover:bg-card hover:text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-        >
-          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-            <path d="M10 4.5v11M4.5 10h11" strokeLinecap="round" />
-          </svg>
-        </button>
         {board.length > 0 ? (
-          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <DayPillsScroller count={board.length}>
             {board.map((slot) => {
               const selected = slot.id === activeId;
               return (
@@ -81,17 +153,48 @@ function TrainingDays({
                 </button>
               );
             })}
-          </div>
+          </DayPillsScroller>
         ) : (
           <p className="min-w-0 flex-1 text-sm text-muted">Nie ma jeszcze godzin treningów.</p>
         )}
+        <div className="relative shrink-0" ref={menuRef}>
+          <button
+            type="button"
+            aria-label="Opcje dni"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => setMenuOpen((open) => !open)}
+            className="grid h-9 w-9 place-items-center rounded-full text-muted outline-none hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="currentColor" aria-hidden>
+              <circle cx="10" cy="4.5" r="1.4" />
+              <circle cx="10" cy="10" r="1.4" />
+              <circle cx="10" cy="15.5" r="1.4" />
+            </svg>
+          </button>
+          {menuOpen ? (
+            <div role="menu" className="absolute right-0 z-30 mt-1 w-52 rounded-2xl border border-line bg-card p-1.5 shadow-lg">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setAddOpen(true);
+                }}
+                className="block w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-paper"
+              >
+                Dodaj dzień
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {active ? (
         <SlotSection key={active.id} slot={active} muscles={muscles} library={library} />
       ) : board.length === 0 ? (
         <Panel className="mx-4 sm:mx-0">
-          <p className="text-sm text-muted">Dodaj godzinę przyciskiem +, żeby ułożyć plan.</p>
+          <p className="text-sm text-muted">Dodaj dzień z menu po prawej, żeby ułożyć plan.</p>
         </Panel>
       ) : null}
 
