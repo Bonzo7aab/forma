@@ -7,11 +7,11 @@ import {
   DragOverlay,
   KeyboardSensor,
   MouseSensor,
-  PointerSensor,
   TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
@@ -292,9 +292,8 @@ function SeriesList({
   const [activeDrag, setActiveDrag] = useState<{ kind: DragKind; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const sorted = [...blocks].sort(bySeriesOrder);
@@ -303,6 +302,7 @@ function SeriesList({
       ? pendingBlocks
       : sorted;
   const canReorder = order.length > 1;
+  const blockIdKey = order.map((block) => block.id).join("\n");
   const activeBlock = activeDrag?.kind === "block" ? order.find((block) => block.id === activeDrag.id) ?? null : null;
   const activeItem =
     activeDrag?.kind === "item"
@@ -318,6 +318,27 @@ function SeriesList({
     return null;
   }
 
+  const collisionDetection = useCallback<CollisionDetection>(
+    (args) => {
+      const blockIds = new Set(blockIdKey.split("\n").filter(Boolean));
+      const kind = args.active.data.current?.kind as DragKind | undefined;
+      if (kind === "block") {
+        return closestCenter({
+          ...args,
+          droppableContainers: args.droppableContainers.filter((container) => blockIds.has(String(container.id))),
+        });
+      }
+      return closestCenter({
+        ...args,
+        droppableContainers: args.droppableContainers.filter((container) => {
+          const id = String(container.id);
+          return id.startsWith("drop:") || !blockIds.has(id);
+        }),
+      });
+    },
+    [blockIdKey],
+  );
+
   function onDragStart(event: DragStartEvent) {
     const kind = event.active.data.current?.kind as DragKind | undefined;
     if (kind !== "block" && kind !== "item") return;
@@ -326,7 +347,8 @@ function SeriesList({
 
   function onDragOver(event: DragOverEvent) {
     const { active, over } = event;
-    if (!over || activeDrag?.kind !== "item" || active.id === over.id) return;
+    const kind = (active.data.current?.kind as DragKind | undefined) ?? activeDrag?.kind;
+    if (!over || kind !== "item" || active.id === over.id) return;
     const fromBlockId = blockIdFor(String(active.id));
     const toBlockId = blockIdFor(String(over.id));
     if (!fromBlockId || !toBlockId) return;
@@ -369,7 +391,7 @@ function SeriesList({
 
   function onDragEnd(event: DragEndEvent) {
     const { active: dragged, over } = event;
-    const kind = activeDrag?.kind;
+    const kind = (dragged.data.current?.kind as DragKind | undefined) ?? activeDrag?.kind;
     setActiveDrag(null);
     if (!kind || !over) {
       setPendingBlocks(null);
@@ -378,7 +400,8 @@ function SeriesList({
 
     if (kind === "block") {
       const from = order.findIndex((block) => block.id === dragged.id);
-      const to = order.findIndex((block) => block.id === over.id);
+      const toBlockId = blockIdFor(String(over.id));
+      const to = toBlockId ? order.findIndex((block) => block.id === toBlockId) : -1;
       setPendingBlocks(null);
       if (from < 0 || to < 0 || from === to) return;
       const next = arrayMove(order, from, to);
@@ -417,7 +440,7 @@ function SeriesList({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCenter}
+      collisionDetection={collisionDetection}
       modifiers={[restrictToVerticalAxis]}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
@@ -1165,7 +1188,7 @@ function WorkoutItem({
   onAfterEdit?: () => void;
 }) {
   const { updateItem, removeItem } = useTrainingActions();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
     data: { kind: "item" satisfies DragKind, blockId },
     disabled,
@@ -1363,15 +1386,23 @@ function WorkoutItem({
           </div>
         </form>
       ) : (
-        <div
-          className="flex touch-manipulation select-none items-center gap-2 [-webkit-touch-callout:none]"
-          onClick={onExerciseClick}
-          onDoubleClick={onExerciseClick}
-          {...attributes}
-          {...listeners}
-        >
-          <span className="w-4 shrink-0 text-sm tabular-nums leading-5 text-muted">{index + 1}</span>
-          <ExerciseLabel item={item} description={description} />
+        <div className="flex touch-manipulation select-none items-center gap-1.5 [-webkit-touch-callout:none] sm:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2" onClick={onExerciseClick} onDoubleClick={onExerciseClick}>
+            <span className="w-4 shrink-0 text-sm tabular-nums leading-5 text-muted">{index + 1}</span>
+            <ExerciseLabel item={item} description={description} />
+          </div>
+          {!disabled ? (
+            <button
+              type="button"
+              ref={setActivatorNodeRef}
+              className="grid h-11 w-14 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted outline-none hover:bg-card hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine active:cursor-grabbing"
+              {...attributes}
+              {...listeners}
+              aria-label="Zmień kolejność ćwiczenia"
+            >
+              <GripIcon />
+            </button>
+          ) : null}
           <div
             ref={deleteRef}
             className="flex shrink-0 items-center gap-1.5"
