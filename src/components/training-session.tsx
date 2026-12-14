@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
   closestCenter,
   DndContext,
@@ -186,6 +186,49 @@ function bySeriesOrder(left: { sortOrder: number; id: string }, right: { sortOrd
   return left.sortOrder - right.sortOrder || left.id.localeCompare(right.id);
 }
 
+type EditorLock = { mode: "add"; blockId: string } | { mode: "edit"; itemId: string };
+
+let editorLock: EditorLock | null = null;
+const editorListeners = new Set<() => void>();
+
+function subscribeEditor(listener: () => void) {
+  editorListeners.add(listener);
+  return () => {
+    editorListeners.delete(listener);
+  };
+}
+
+function currentEditor() {
+  return editorLock;
+}
+
+function serverEditor() {
+  return null;
+}
+
+function sameEditor(left: EditorLock | null, right: EditorLock | null) {
+  if (left === right) return true;
+  if (!left || !right || left.mode !== right.mode) return false;
+  if (left.mode === "add" && right.mode === "add") return left.blockId === right.blockId;
+  if (left.mode === "edit" && right.mode === "edit") return left.itemId === right.itemId;
+  return false;
+}
+
+function replaceEditor(next: EditorLock | null) {
+  if (sameEditor(editorLock, next)) return;
+  editorLock = next;
+  for (const listener of editorListeners) listener();
+}
+
+function endEditor(token: EditorLock) {
+  if (!sameEditor(editorLock, token)) return;
+  replaceEditor(null);
+}
+
+function useEditorLock() {
+  return useSyncExternalStore(subscribeEditor, currentEditor, serverEditor);
+}
+
 export function WorkoutPlan({
   sessionId,
   muscles,
@@ -199,57 +242,37 @@ export function WorkoutPlan({
 }) {
   const detail = useSessionDetail(sessionId);
   const { createBlock } = useTrainingActions();
-  const [composer, setComposer] = useState<string | null>(null);
   const [addingSeries, setAddingSeries] = useState(false);
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const openedToken = useRef(0);
+  const createdBlock = useRef(false);
 
   const blocks = detail ? [...detail.blocks].sort(bySeriesOrder) : [];
   const firstBlockId = blocks[0]?.id ?? "";
 
   useEffect(() => {
+    if (!composeToken || !detail || detail.blocks.length > 0 || createdBlock.current) return;
+    createdBlock.current = true;
+    createBlock({ sessionId });
+  }, [composeToken, detail, sessionId, createBlock]);
+
+  useEffect(() => {
     if (!composeToken || composeToken === openedToken.current || !firstBlockId) return;
     openedToken.current = composeToken;
-    setComposer(firstBlockId);
+    replaceEditor({ mode: "add", blockId: firstBlockId });
   }, [composeToken, firstBlockId]);
 
   if (detail === null) {
     return <p className="text-sm text-muted">Nie znaleziono tego treningu.</p>;
   }
 
-  const blank = blocks.every((block) => block.items.length === 0);
-  const firstBlock = blocks[0];
-
-  if (blank) {
-    return (
-      <div className="px-4 sm:px-0">
-        <p className="text-sm text-muted">Nowy trening</p>
-        {firstBlock && composer === firstBlock.id ? (
-          <AddExercise
-            sessionId={sessionId}
-            blockId={firstBlock.id}
-            muscles={muscles}
-            library={library}
-            onClose={() => setComposer(null)}
-          />
-        ) : firstBlock ? null : (
-          <p className="mt-3 text-sm text-muted">Przygotowuję ćwiczenia.</p>
-        )}
-        {firstBlock ? <PlanActions composing={composer === firstBlock.id} onAdd={() => setComposer(firstBlock.id)} /> : null}
-      </div>
-    );
+  if (blocks.length === 0) {
+    return <p className="px-4 text-sm text-muted sm:px-0">Przygotowuję ćwiczenia.</p>;
   }
 
   return (
     <div className="flex w-full flex-col gap-3 sm:gap-4">
-      <SeriesList
-        sessionId={sessionId}
-        blocks={blocks}
-        muscles={muscles}
-        library={library}
-        composer={composer}
-        onCompose={setComposer}
-      />
+      <SeriesList sessionId={sessionId} blocks={blocks} muscles={muscles} library={library} />
       <AddSeriesMenu
         pending={addingSeries}
         onAdd={async (format) => {
@@ -276,15 +299,11 @@ function SeriesList({
   blocks,
   muscles,
   library,
-  composer,
-  onCompose,
 }: {
   sessionId: string;
   blocks: Block[];
   muscles: Muscle[];
   library: Example[];
-  composer: string | null;
-  onCompose: (blockId: string | null) => void;
 }) {
   const { reorderBlock, reorderItem, moveItem } = useTrainingActions();
   const [pendingBlocks, setPendingBlocks] = useState<Block[] | null>(null);
@@ -465,9 +484,6 @@ function SeriesList({
               draggingKind={activeDrag?.kind ?? null}
               muscles={muscles}
               library={library}
-              composing={composer === block.id}
-              onCompose={() => onCompose(block.id)}
-              onStop={() => onCompose(null)}
             />
           ))}
         </div>
@@ -531,9 +547,6 @@ function ExercisePackage({
   draggingKind,
   muscles,
   library,
-  composing,
-  onCompose,
-  onStop,
 }: {
   sessionId: string;
   block: Block;
@@ -543,9 +556,6 @@ function ExercisePackage({
   draggingKind: DragKind | null;
   muscles: Muscle[];
   library: Example[];
-  composing: boolean;
-  onCompose: () => void;
-  onStop: () => void;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: block.id,
@@ -558,6 +568,8 @@ function ExercisePackage({
     disabled: draggingKind === "block",
   });
   const { setBlockSets, setBlockTiming, removeBlock } = useTrainingActions();
+  const lock = useEditorLock();
+  const composing = lock?.mode === "add" && lock.blockId === block.id;
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -721,12 +733,19 @@ function ExercisePackage({
             draggingKind={draggingKind}
             muscles={muscles}
             library={library}
-            onAfterEdit={onCompose}
           />
         ) : null}
       </div>
-      {composing ? <AddExercise sessionId={sessionId} blockId={block.id} muscles={muscles} library={library} onClose={onStop} /> : null}
-      <PlanActions composing={composing} onAdd={onCompose} />
+      {composing ? (
+        <AddExercise
+          sessionId={sessionId}
+          blockId={block.id}
+          muscles={muscles}
+          library={library}
+          onClose={() => endEditor({ mode: "add", blockId: block.id })}
+        />
+      ) : null}
+      <PlanActions composing={composing} onAdd={() => replaceEditor({ mode: "add", blockId: block.id })} />
       {error ? <p className="mt-3 text-sm text-clay">{error}</p> : null}
       <Drawer open={kindOpen} title="Rodzaj serii" onClose={() => setKindOpen(false)}>
         <div className="flex flex-col gap-1">
@@ -991,10 +1010,10 @@ function AddExercise({
     window.requestAnimationFrame(() => nameRef.current?.focus());
   }
 
-  async function saveEntry(entryName: string, entryMuscle: string) {
+  async function saveEntry(entryName: string, entryMuscle: string, entryReps: string, after: "next" | "close" | "stay") {
     const trimmed = entryName.trim();
     if (!trimmed) {
-      onClose();
+      if (after === "close") onClose();
       return;
     }
     if (saving.current) return;
@@ -1008,10 +1027,11 @@ function AddExercise({
         name: trimmed,
         muscle: muscleFromInput(muscles, entryMuscle || defaultMuscle) as MuscleId,
         sets: "",
-        reps,
+        reps: entryReps,
         note: "",
       });
-      nextEntry();
+      if (after === "next") nextEntry();
+      else if (after === "close") onClose();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -1020,26 +1040,53 @@ function AddExercise({
     }
   }
 
-  function commit() {
-    if (pending) return;
-    const chosen = highlight >= 0 ? matches[highlight] : undefined;
+  function commit(after: "next" | "close" | "stay") {
+    if (pending || saving.current) return;
+    const chosen = after === "next" && highlight >= 0 ? matches[highlight] : undefined;
     if (chosen) {
-      void saveEntry(chosen.name, chosen.muscle);
+      void saveEntry(chosen.name, chosen.muscle, reps, "next");
       return;
     }
     const exact = library.find((exercise) => exercise.name.toLocaleLowerCase("pl") === name.trim().toLocaleLowerCase("pl"));
-    void saveEntry(name, exact?.muscle ?? defaultMuscle);
+    void saveEntry(name, exact?.muscle ?? defaultMuscle, reps, after);
   }
+
+  const awayRef = useRef<() => void>(() => {});
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    awayRef.current = () => commit("stay");
+  });
+
+  useEffect(() => {
+    function outside(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || formRef.current?.contains(target)) return;
+      awayRef.current();
+    }
+    function onClick(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || formRef.current?.contains(target)) return;
+      onClose();
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("click", onClick);
+    };
+  }, [onClose]);
 
   function onFormKeyDown(event: ReactKeyboardEvent<HTMLFormElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       onClose();
       return;
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      commit();
+      commit("next");
       return;
     }
     if (event.target !== nameRef.current || matches.length === 0) return;
@@ -1053,7 +1100,7 @@ function AddExercise({
   }
 
   return (
-    <form onSubmit={(event) => event.preventDefault()} onKeyDown={onFormKeyDown} className="relative mt-3">
+    <form ref={formRef} onSubmit={(event) => event.preventDefault()} onKeyDown={onFormKeyDown} className="relative mt-3">
       <div className="flex h-10 items-center rounded-xl border border-line bg-card focus-within:border-pine">
         <input
           ref={nameRef}
@@ -1104,7 +1151,7 @@ function AddExercise({
                 type="button"
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setHighlight(index)}
-                onClick={() => void saveEntry(exercise.name, exercise.muscle)}
+                onClick={() => void saveEntry(exercise.name, exercise.muscle, reps, "next")}
                 className={cn(
                   "flex w-full items-baseline justify-between gap-3 px-3 py-1.5 text-left text-sm",
                   index === highlight ? "bg-moss" : "hover:bg-paper",
@@ -1150,14 +1197,12 @@ function ExerciseList({
   draggingKind,
   muscles,
   library,
-  onAfterEdit,
 }: {
   items: Item[];
   blockId: string;
   draggingKind: DragKind | null;
   muscles: Muscle[];
   library: Example[];
-  onAfterEdit?: () => void;
 }) {
   return (
     <SortableContext items={items.map((item) => item.id)} strategy={verticalListSortingStrategy}>
@@ -1171,7 +1216,6 @@ function ExerciseList({
             disabled={draggingKind === "block"}
             muscles={muscles}
             description={exerciseDescription(item, library)}
-            onAfterEdit={onAfterEdit}
           />
         ))}
       </ol>
@@ -1186,7 +1230,6 @@ function WorkoutItem({
   disabled,
   muscles,
   description,
-  onAfterEdit,
 }: {
   item: Item;
   index: number;
@@ -1194,7 +1237,6 @@ function WorkoutItem({
   disabled: boolean;
   muscles: Muscle[];
   description: string;
-  onAfterEdit?: () => void;
 }) {
   const { updateItem, removeItem } = useTrainingActions();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -1202,7 +1244,9 @@ function WorkoutItem({
     data: { kind: "item" satisfies DragKind, blockId },
     disabled,
   });
-  const [editing, setEditing] = useState(false);
+  const lock = useEditorLock();
+  const editing = lock?.mode === "edit" && lock.itemId === item.id;
+  const editToken: EditorLock = { mode: "edit", itemId: item.id };
   const [name, setName] = useState(item.name);
   const [reps, setReps] = useState(item.reps);
   const [confirm, setConfirm] = useState(false);
@@ -1214,34 +1258,37 @@ function WorkoutItem({
   const editRef = useRef<HTMLFormElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const saving = useRef(false);
+  const discardRef = useRef(false);
+  const draftRef = useRef({ name: item.name, reps: item.reps });
+  const sourceRef = useRef(item);
+
+  useEffect(() => {
+    draftRef.current = { name, reps };
+    sourceRef.current = item;
+  });
 
   useEffect(() => {
     if (!editing) return;
-    setName(item.name);
-    setReps(item.reps);
+    setName(sourceRef.current.name);
+    setReps(sourceRef.current.reps);
     const frame = window.requestAnimationFrame(() => nameRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [editing, item.name, item.reps]);
-
-  useEffect(() => {
-    if (!editing) return;
-    function outside(event: Event) {
-      const target = event.target;
-      if (!(target instanceof Node) || editRef.current?.contains(target)) return;
-      setEditing(false);
-    }
-    document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("click", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("click", outside, true);
-    };
   }, [editing]);
 
-  async function saveEdit(openNext: boolean) {
-    const trimmed = name.trim();
+  const pointerAway = useRef(false);
+
+  async function saveEdit(openNext: boolean, close = true) {
+    const token = editToken;
+    const trimmed = draftRef.current.name.trim();
+    const nextReps = draftRef.current.reps;
     if (!trimmed) {
-      setEditing(false);
+      if (close) endEditor(token);
+      return;
+    }
+    const changed = trimmed !== item.name || nextReps !== item.reps;
+    if (!changed) {
+      if (close) endEditor(token);
+      if (openNext) replaceEditor({ mode: "add", blockId });
       return;
     }
     if (saving.current) return;
@@ -1254,11 +1301,11 @@ function WorkoutItem({
         name: trimmed,
         muscle: muscleFromInput(muscles, item.muscle) as MuscleId,
         sets: "",
-        reps,
+        reps: nextReps,
         note: "",
       });
-      setEditing(false);
-      if (openNext) onAfterEdit?.();
+      if (close) endEditor(token);
+      if (openNext) replaceEditor({ mode: "add", blockId });
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -1266,6 +1313,34 @@ function WorkoutItem({
       setPending(false);
     }
   }
+
+  const saveRef = useRef(saveEdit);
+
+  useEffect(() => {
+    saveRef.current = saveEdit;
+  });
+
+  useEffect(() => {
+    if (!editing) return;
+    function outside(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || editRef.current?.contains(target)) return;
+      pointerAway.current = true;
+      void saveRef.current(false, false);
+    }
+    function onClick(event: MouseEvent) {
+      const target = event.target;
+      if (!(target instanceof Node) || editRef.current?.contains(target)) return;
+      pointerAway.current = false;
+      endEditor({ mode: "edit", itemId: item.id });
+    }
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("click", onClick);
+    };
+  }, [editing, item.id]);
 
   function disarm() {
     armed.current = false;
@@ -1295,7 +1370,7 @@ function WorkoutItem({
     if (now - lastTap.current < 500) {
       lastTap.current = 0;
       disarm();
-      setEditing(true);
+      replaceEditor({ mode: "edit", itemId: item.id });
       return;
     }
     lastTap.current = now;
@@ -1304,7 +1379,9 @@ function WorkoutItem({
   function onEditKeyDown(event: ReactKeyboardEvent<HTMLFormElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
-      setEditing(false);
+      event.stopPropagation();
+      discardRef.current = true;
+      endEditor(editToken);
       return;
     }
     if (event.key === "Enter") {
@@ -1344,15 +1421,14 @@ function WorkoutItem({
           onSubmit={(event) => event.preventDefault()}
           onKeyDown={onEditKeyDown}
           onBlur={(event) => {
-            if (saving.current) return;
+            if (discardRef.current) {
+              discardRef.current = false;
+              return;
+            }
+            if (saving.current || pointerAway.current) return;
             const next = event.relatedTarget;
             if (next instanceof Node && editRef.current?.contains(next)) return;
-            window.setTimeout(() => {
-              if (saving.current) return;
-              const active = document.activeElement;
-              if (active instanceof Node && editRef.current?.contains(active)) return;
-              setEditing(false);
-            }, 0);
+            void saveRef.current(false);
           }}
           className="relative"
         >
@@ -1385,7 +1461,13 @@ function WorkoutItem({
             <button
               type="button"
               aria-label="Zamknij"
-              onClick={() => setEditing(false)}
+              onPointerDown={() => {
+                discardRef.current = true;
+              }}
+              onClick={() => {
+                discardRef.current = true;
+                endEditor(editToken);
+              }}
               className="mr-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted outline-none hover:bg-paper hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
             >
               <svg viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>

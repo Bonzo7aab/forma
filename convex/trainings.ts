@@ -653,14 +653,10 @@ export const copyIntoSession = mutation({
       throw new ConvexError("Ten trening nie ma ćwiczeń.");
     }
 
-    const targetItems = await itemsFor(ctx, target._id);
-    if (targetItems.length === 0) {
-      for (const block of await blocksFor(ctx, target._id)) {
-        await ctx.db.delete("trainingBlocks", block._id);
-      }
+    for (const block of await blocksFor(ctx, target._id)) {
+      await deleteBlock(ctx, block._id);
     }
-    const kept = targetItems.length === 0 ? [] : await blocksFor(ctx, target._id);
-    let blockOrder = kept.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
+    let blockOrder = 0;
     for (const { block, items } of groups) {
       const blockId = await ctx.db.insert("trainingBlocks", {
         sessionId: target._id,
@@ -970,6 +966,7 @@ const offlineOp = v.union(
     sourceSessionId: v.string(),
     targetSessionId: v.string(),
     replaceEmpty: v.boolean(),
+    replaceExisting: v.optional(v.boolean()),
     blocks: v.array(offlineBlock),
   }),
   v.object({
@@ -1062,6 +1059,7 @@ async function applyOfflineOp(
     sourceSessionId?: string;
     targetSessionId?: string;
     replaceEmpty?: boolean;
+    replaceExisting?: boolean;
     blocks?: {
       clientId: string;
       sets: string;
@@ -1329,12 +1327,14 @@ async function applyOfflineOp(
     case "copyIntoSession": {
       const targetId = resolveOfflineId(ctx, "trainingSessions", ids, op.targetSessionId ?? "");
       await requireSession(ctx, targetId);
-      if (op.replaceEmpty) {
+      if (op.replaceExisting) {
+        for (const block of await blocksFor(ctx, targetId)) await deleteBlock(ctx, block._id);
+      } else if (op.replaceEmpty) {
         const existing = await itemsFor(ctx, targetId);
         if (existing.length > 0) throw new ConvexError("Ten trening ma już ćwiczenia.");
         for (const block of await blocksFor(ctx, targetId)) await deleteBlock(ctx, block._id);
       }
-      const kept = op.replaceEmpty ? [] : await blocksFor(ctx, targetId);
+      const kept = op.replaceExisting || op.replaceEmpty ? [] : await blocksFor(ctx, targetId);
       let sortOrder = kept.reduce((max, block) => Math.max(max, block.sortOrder), -1) + 1;
       for (const block of op.blocks ?? []) {
         const format = block.format ? blockFormat(block.format) : undefined;

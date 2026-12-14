@@ -171,6 +171,7 @@ export type TrainingOp =
       sourceSessionId: string;
       targetSessionId: string;
       replaceEmpty: boolean;
+      replaceExisting?: boolean;
       blocks: CopiedBlock[];
     }
   | {
@@ -290,7 +291,12 @@ export function settleWrites(state: PersistedTraining, sent: TrainingOp[], resul
   };
 }
 
-export function buildCopyIntoOp(snapshot: TrainingSnapshot, sourceSessionId: string, targetSessionId: string): TrainingOp {
+export function buildCopyIntoOp(
+  snapshot: TrainingSnapshot,
+  sourceSessionId: string,
+  targetSessionId: string,
+  replaceExisting = false,
+): TrainingOp {
   if (sourceSessionId === targetSessionId) {
     throw new TrainingInputError("Nie można skopiować treningu do samego siebie.");
   }
@@ -300,13 +306,14 @@ export function buildCopyIntoOp(snapshot: TrainingSnapshot, sourceSessionId: str
   if (!groups.some((block) => block.items.length > 0)) {
     throw new TrainingInputError("Ten trening nie ma ćwiczeń.");
   }
-  const replaceEmpty = target.blocks.every((block) => block.items.length === 0);
+  const replaceEmpty = !replaceExisting && target.blocks.every((block) => block.items.length === 0);
   return {
     kind: "copyIntoSession",
     clientId: localId(),
     sourceSessionId,
     targetSessionId,
     replaceEmpty,
+    ...(replaceExisting ? { replaceExisting: true } : {}),
     blocks: groups.map((block) => ({
       clientId: localId(),
       sets: block.sets,
@@ -614,6 +621,10 @@ function copyIntoSession(snapshot: TrainingSnapshot, op: Extract<TrainingOp, { k
     throw new TrainingInputError("Nie można skopiować treningu do samego siebie.");
   }
   const target = requireDetail(snapshot, op.targetSessionId);
+  if (op.replaceExisting) {
+    const added = op.blocks.map((block, index) => copiedBlock(block, index));
+    return upsertDetail(snapshot, { ...target, blocks: added });
+  }
   const hasItems = target.blocks.some((block) => block.items.length > 0);
   if (op.replaceEmpty && hasItems) throw new TrainingInputError("Ten trening ma już ćwiczenia.");
   const start = op.replaceEmpty ? -1 : target.blocks.reduce((max, block) => Math.max(max, block.sortOrder), -1);

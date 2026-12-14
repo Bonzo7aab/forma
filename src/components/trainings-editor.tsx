@@ -16,7 +16,7 @@ import {
 } from "@/components/training-session";
 import { Button, Drawer, Field, FormSheet, Loader, Panel, SelectField, TextField } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { errorText } from "@/lib/format";
+import { errorText, formatDate } from "@/lib/format";
 
 export function TrainingsEditor() {
   const { board, muscles, library, ready, offlineEmpty } = useTrainingBoard();
@@ -338,11 +338,19 @@ function SlotSection({
   }
 
   async function onCopyTraining(sourceSessionId: string) {
-    if (!plan) return;
     setCopying(sourceSessionId);
     setCopyError(null);
     try {
-      copyIntoSession({ sourceSessionId, targetSessionId: plan.id });
+      let targetId = plan?.id;
+      if (!targetId) {
+        const created = await add();
+        if (!created) {
+          setCopyError("Nie udało się przygotować bieżącego treningu.");
+          return;
+        }
+        targetId = created;
+      }
+      copyIntoSession({ sourceSessionId, targetSessionId: targetId, replaceExisting: true });
       setHistoryOpen(false);
       setHistorySessionId(null);
     } catch (cause) {
@@ -465,6 +473,7 @@ function SlotSection({
       {plan ? (
         <div className="mt-4 sm:mt-6">
           <WorkoutPlan
+            key={plan.id}
             sessionId={plan.id}
             muscles={muscles}
             library={library}
@@ -499,8 +508,9 @@ function SlotSection({
             copying={copying}
             copiedId={copiedId}
             error={copyError}
+            replacesCurrent={plan ? sessionHasWork(plan) : false}
             onOpen={setHistorySessionId}
-            onCopyTraining={plan ? onCopyTraining : undefined}
+            onCopyTraining={onCopyTraining}
             onCopyItem={plan ? onCopyItem : undefined}
           />
         )}
@@ -509,11 +519,19 @@ function SlotSection({
   );
 }
 
+function sessionHasWork(session: { blocks: { items: unknown[]; sets: string; format?: string }[]; items: unknown[] }) {
+  if (session.blocks.length > 0) {
+    return session.blocks.some((block) => block.items.length > 0 || block.sets.trim() !== "" || Boolean(block.format));
+  }
+  return session.items.length > 0;
+}
+
 function HistoryList({
   sessions,
   copying,
   copiedId,
   error,
+  replacesCurrent,
   onOpen,
   onCopyTraining,
   onCopyItem,
@@ -522,10 +540,12 @@ function HistoryList({
   copying: string | null;
   copiedId: string | null;
   error: string | null;
+  replacesCurrent: boolean;
   onOpen: (sessionId: string) => void;
-  onCopyTraining?: (sessionId: string) => void;
+  onCopyTraining: (sessionId: string) => void;
   onCopyItem?: (itemId: string) => void;
 }) {
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   if (sessions.length === 0) {
     return <p className="text-sm text-muted">Brak starszych treningów.</p>;
   }
@@ -538,37 +558,64 @@ function HistoryList({
         );
         const empty = groups.every((group) => group.items.length === 0);
         const busy = copying !== null;
+        const confirming = confirmId === session.id;
+        const tied = groups.length > 1;
         return (
-          <article key={session.id} className="rounded-2xl bg-gold-soft/80 p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => onOpen(session.id)}
-                className="text-xs font-medium text-pine-text outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-              >
-                Edytuj
-              </button>
-              {onCopyTraining ? (
-                <Button
+          <article key={session.id} className="overflow-hidden rounded-2xl border border-line bg-card">
+            <div className="flex items-center justify-between gap-2 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{formatDate(session.trainedAt)}</p>
+                {session.note ? <p className="mt-0.5 truncate text-xs text-muted">{session.note}</p> : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
                   type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy || empty}
-                  title="Skopiuj serie i ćwiczenia do bieżącego treningu"
-                  onClick={() => onCopyTraining(session.id)}
+                  onClick={() => onOpen(session.id)}
+                  className="text-xs font-medium text-pine-text outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
                 >
-                  {copying === session.id ? "Kopiowanie…" : "Kopiuj trening"}
-                </Button>
-              ) : null}
+                  Edytuj
+                </button>
+                {confirming ? null : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy || empty}
+                    title={replacesCurrent ? "Zastąp bieżący trening tą historią" : "Skopiuj serie i ćwiczenia do bieżącego treningu"}
+                    onClick={() => {
+                      if (replacesCurrent) {
+                        setConfirmId(session.id);
+                        return;
+                      }
+                      onCopyTraining(session.id);
+                    }}
+                  >
+                    {copying === session.id ? "Kopiowanie…" : "Kopiuj trening"}
+                  </Button>
+                )}
+              </div>
             </div>
+            {confirming ? (
+              <div className="mx-4 mb-3 flex items-center justify-between gap-2 rounded-xl bg-clay-soft px-3 py-2">
+                <p className="text-sm text-clay">Zastąpi bieżący trening.</p>
+                <div className="flex shrink-0 gap-1">
+                  <Button type="button" size="sm" disabled={busy} onClick={() => onCopyTraining(session.id)}>
+                    {copying === session.id ? "Kopiowanie…" : "Zastąp"}
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(null)}>
+                    Anuluj
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             {groups.length === 0 ? (
-              <p className="text-sm text-muted">Brak ćwiczeń.</p>
+              <p className="px-4 pb-4 text-sm text-muted">Brak ćwiczeń.</p>
             ) : (
-              <div className="flex flex-col gap-4">
+              <div className={cn("bg-gold-soft/80", tied && "divide-y divide-line/80")}>
                 {groups.map((group) => {
                   const timing = blockTiming(group.format, group);
                   return (
-                  <div key={group.id}>
+                  <div key={group.id} className="px-4 py-3">
                     {group.sets || group.format ? (
                       <p className="text-xs font-medium uppercase tracking-[0.14em] text-gold">
                         {group.sets ? `${group.sets} ` : ""}
@@ -576,7 +623,7 @@ function HistoryList({
                         {timing ? <span className="normal-case tracking-normal"> · {timing}</span> : null}
                       </p>
                     ) : null}
-                    <div className={group.sets ? "mt-2" : undefined}>
+                    <div className={group.sets || group.format ? "mt-2" : undefined}>
                       {group.items.map((item, index) => (
                         <div key={item.id} className="flex items-center gap-2 border-t border-line/70 py-1.5 first:border-t-0 first:pt-0">
                           <button

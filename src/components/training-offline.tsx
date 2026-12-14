@@ -60,7 +60,7 @@ export type TrainingActions = {
   reorderItem: (input: { itemId: string; toIndex: number }) => void;
   moveItem: (input: { itemId: string; toBlockId: string; toIndex: number }) => void;
   reorderBlock: (input: { blockId: string; toIndex: number }) => void;
-  copyIntoSession: (input: { sourceSessionId: string; targetSessionId: string }) => void;
+  copyIntoSession: (input: { sourceSessionId: string; targetSessionId: string; replaceExisting?: boolean }) => void;
   copyItemIntoSession: (input: { itemId: string; targetSessionId: string }) => void;
 };
 
@@ -220,7 +220,7 @@ export function TrainingOfflineProvider({ children }: { children: ReactNode }) {
       },
       copyIntoSession(input) {
         const current = currentTrainingState() ?? emptyPersisted();
-        commit(buildCopyIntoOp(project(current), input.sourceSessionId, input.targetSessionId));
+        commit(buildCopyIntoOp(project(current), input.sourceSessionId, input.targetSessionId, Boolean(input.replaceExisting)));
       },
       copyItemIntoSession(input) {
         const current = currentTrainingState() ?? emptyPersisted();

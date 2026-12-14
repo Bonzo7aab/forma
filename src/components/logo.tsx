@@ -11,17 +11,19 @@ const quarters = [
 export function Logo({
   tone = "ink",
   compact = false,
+  href = "/",
   onClick,
 }: {
   tone?: "ink" | "paper";
   compact?: boolean;
+  href?: string;
   onClick?: () => void;
 }) {
   const onDark = tone === "paper";
 
   return (
     <Link
-      href="/"
+      href={href}
       onClick={onClick}
       className="flex items-center gap-2.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-pine sm:gap-3"
     >

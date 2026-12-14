@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { Board } from "@/components/board";
@@ -11,7 +12,19 @@ import { errorText } from "@/lib/format";
 import { readGroupToken, subscribeGroupToken, writeGroupToken } from "@/lib/group-session";
 
 export function GroupHome() {
+  const viewer = useQuery(api.currentUser.viewer);
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const stayOnGroups = searchParams.get("grupa") === "1";
   const token = useSyncExternalStore(subscribeGroupToken, readGroupToken, () => null);
+
+  useEffect(() => {
+    if (viewer && !stayOnGroups) router.replace("/admin/trening");
+  }, [viewer, stayOnGroups, router]);
+
+  if (!stayOnGroups && (viewer === undefined || viewer)) {
+    return <div className="min-h-screen bg-paper" />;
+  }
   if (token) return <Board token={token} onLeave={() => writeGroupToken(null)} />;
   return <GroupGate onUnlock={writeGroupToken} />;
 }

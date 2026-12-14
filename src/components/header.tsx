@@ -79,14 +79,14 @@ export function Header({ onChangeGroup }: { onChangeGroup?: () => void }) {
       if (!onAdmin) router.push("/admin/trening");
       return;
     }
-    if (onAdmin) router.push("/");
+    if (onAdmin) router.push("/?grupa=1");
   }
 
   return (
     <>
       <header className="no-print sticky top-0 z-40 border-b border-line/80 bg-paper/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
-          <Logo compact onClick={() => writeGroupToken(null)} />
+          <Logo compact href={session === "in" ? "/admin/trening" : "/"} onClick={() => writeGroupToken(null)} />
           <div className="flex min-w-0 items-center gap-2">
             {session === "out" ? (
               <>
